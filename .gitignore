@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
+# Decisiones que se guardan al usar la aplicación
+datos/decisiones*.json
+datos/*.tmp

@@ -51,11 +51,18 @@ class TestR1ProponerCategoriaYDestino(unittest.TestCase):
         self.assertEqual(p.categoria, Categoria.ASISTENCIA)
         self.assertEqual(p.destino, Z08)
 
-    def test_requerimiento_judicial_va_a_juridica_aunque_el_remitente_no_este(self):
+    def test_requerimiento_judicial_va_a_juridica(self):
         p = self.clasificador.clasificar(
             correo("Requerimiento judicial", "Procedimiento 1/2026", ["oficio_juzgado.pdf"], "juzgado@x.es"))
         self.assertEqual(p.destino.nombre, "Dir. Jurídica")
-        self.assertFalse(p.dudoso)
+
+    def test_propone_varias_opciones_ordenadas(self):
+        p = self.clasificador.clasificar(correo("Pago de mi baja", "No he cobrado", ["parte_alta.pdf"]))
+        self.assertGreaterEqual(len(p.alternativas), 2)
+        self.assertLessEqual(len(p.alternativas), 3)
+        self.assertEqual(p.alternativas[0].categoria, p.categoria)
+        porcentajes = [o.porcentaje for o in p.alternativas]
+        self.assertEqual(porcentajes, sorted(porcentajes, reverse=True))
 
     def test_las_tildes_no_importan(self):
         con = self.clasificador.clasificar(correo("Reclamación", "Es inaceptable"))
@@ -75,6 +82,13 @@ class TestR2aDetectarDudosos(unittest.TestCase):
         p = self.clasificador.clasificar(correo("Parte de baja", "Adjunto el parte de baja", remitente="otro@x.es"))
         self.assertTrue(p.dudoso)
         self.assertIsNone(p.destino)
+        self.assertIn("Remitente no encontrado", p.texto_motivo)
+
+    def test_remitente_desconocido_es_dudoso_aunque_vaya_a_una_direccion_central(self):
+        # Regla de UMivale: «si un remitente no aparece en el listado, el correo se tratará como dudoso».
+        p = self.clasificador.clasificar(
+            correo("Requerimiento judicial", "Procedimiento 1/2026", ["oficio_juzgado.pdf"], "juzgado@x.es"))
+        self.assertTrue(p.dudoso)
         self.assertIn("Remitente no encontrado", p.texto_motivo)
 
     def test_correo_sin_texto_es_dudoso(self):

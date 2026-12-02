@@ -26,6 +26,7 @@ from modelo import (
     Categoria,
     Correo,
     Destino,
+    Opcion,
     Propuesta,
     Remitente,
     TipoRemitente,
@@ -205,14 +206,14 @@ class ClasificadorPorReglas:
 
         texto_completo = f"{asunto} {cuerpo} {adjuntos}"
         destino, necesita_dt = self._destino(primera, remitente, texto_completo)
-        if necesita_dt and destino is None:
+        # Regla de UMivale: «si un remitente no aparece en el listado, el correo se
+        # tratará como dudoso», vaya a una DT o a una dirección central.
+        if remitente is None:
             dudoso = True
-            if remitente is None:
-                motivos.append("Remitente no encontrado en el listado de delegaciones: no sabemos su DT")
-            else:
-                motivos.append("El remitente no tiene DT asignada en el listado")
-        elif remitente is None:
-            motivos.append("Remitente fuera del listado (no hace falta para este destino)")
+            motivos.append("Remitente no encontrado en el listado de delegaciones")
+        elif necesita_dt and destino is None:
+            dudoso = True
+            motivos.append("El remitente no tiene DT asignada en el listado")
 
         if primera is Categoria.NO_RELEVANTE:
             dudoso = True
@@ -225,7 +226,12 @@ class ClasificadorPorReglas:
         mejores = sorted(pistas[primera], key=lambda p: p.puntos, reverse=True)[:3]
         motivos.append("Pistas: " + ", ".join(f"«{p.frase}» ({p.campo})" for p in mejores))
 
-        return Propuesta(correo, primera, destino, round(confianza, 2), motivos, dudoso)
+        total = sum(self._total(pistas[c]) for c in Categoria)
+        alternativas = [
+            Opcion(c, self._destino(c, remitente, texto_completo)[0], round(self._total(pistas[c]) / total, 2))
+            for c in ordenadas[:3] if self._total(pistas[c]) > 0
+        ]
+        return Propuesta(correo, primera, destino, round(confianza, 2), motivos, dudoso, alternativas)
 
     def clasificar_todos(self, correos: list[Correo]) -> list[Propuesta]:
         return [self.clasificar(c) for c in correos]

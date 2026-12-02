@@ -4,10 +4,12 @@ La interfaz solo muestra: toda la lógica está en clasificador.py, para poder
 reutilizarla en P2 aunque cambie la forma de presentarla.
 
 Diseño: cabecera, tarjetas con el resumen, buscador y filtro, la tabla a la
-izquierda y el detalle del correo seleccionado a la derecha.
+izquierda y, a la derecha, el detalle del correo seleccionado con el panel para
+decidir los dudosos (Sprint 2: bandeja de revisión y registro de decisiones).
 """
 from __future__ import annotations
 
+import getpass
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -15,7 +17,9 @@ from tkinter import filedialog, messagebox, ttk
 from carga import ErrorDeCarga, cargar_correos, cargar_delegaciones
 from clasificador import ClasificadorPorReglas
 from evaluacion import resumir
-from modelo import Propuesta, normalizar
+from modelo import (ARCHIVO, DIR_ATENCION_CLIENTE, DIR_JURIDICA, DIR_MEDICA, DIR_ORGANIZACION,
+                    DIR_PRESTACIONES, DIR_TECNOLOGIA, Categoria, Propuesta, Remitente, normalizar)
+from revision import Bandeja, RegistroDecisiones
 
 # ---------- colores y tipografía ----------
 FONDO = "#F4F6FA"
@@ -36,6 +40,8 @@ ERROR_TEXTO = "#B91C1C"
 SELECCION = "#DBEAFE"
 FUENTE = "Segoe UI"
 CARPETA_ASSETS = Path(__file__).resolve().parent / "assets"
+DESTINOS_CENTRALES = [DIR_PRESTACIONES, DIR_MEDICA, DIR_ATENCION_CLIENTE, DIR_JURIDICA,
+                      DIR_ORGANIZACION, DIR_TECNOLOGIA, ARCHIVO]
 
 COLUMNAS = [
     ("id", "#", 44, False),
@@ -47,17 +53,24 @@ COLUMNAS = [
     ("estado", "Estado", 130, False),
 ]
 
-FILTROS = ["Todos los correos", "Solo dudosos", "Solo para repartir", "No coinciden con la respuesta"]
+BANDEJA = "Bandeja de revisión (pendientes)"
+FILTROS = [BANDEJA, "Todos los correos", "Solo dudosos", "Solo para repartir", "Ya decididos",
+           "No coinciden con la respuesta"]
 
 
-def filtrar(propuestas: list[Propuesta], texto: str, filtro: str) -> list[int]:
-    """Índices de las propuestas que cumplen la búsqueda y el filtro elegidos."""
+def filtrar(propuestas: list[Propuesta], texto: str, filtro: str, decidida=lambda p: False) -> list[int]:
+    """Índices de las propuestas que cumplen la búsqueda y el filtro elegidos.
+
+    La bandeja no se filtra aquí: la ordena la clase Bandeja (por antigüedad).
+    """
     buscado = normalizar(texto)
     indices = []
     for i, p in enumerate(propuestas):
         if filtro == "Solo dudosos" and not p.dudoso:
             continue
         if filtro == "Solo para repartir" and p.dudoso:
+            continue
+        if filtro == "Ya decididos" and not decidida(p):
             continue
         if filtro == "No coinciden con la respuesta" and p.acierta() is not False:
             continue
@@ -71,7 +84,8 @@ def filtrar(propuestas: list[Propuesta], texto: str, filtro: str) -> list[int]:
 
 
 class VentanaPrincipal(tk.Tk):
-    def __init__(self, ruta_correos: Path | None = None, ruta_delegaciones: Path | None = None):
+    def __init__(self, ruta_correos: Path | None = None, ruta_delegaciones: Path | None = None,
+                 ruta_decisiones: Path | None = None):
         super().__init__()
         self.title("UMivale · Clasificación de correos")
         self.geometry("1320x760")
@@ -85,6 +99,15 @@ class VentanaPrincipal(tk.Tk):
         self.ruta_correos = ruta_correos
         self.ruta_delegaciones = ruta_delegaciones
         self.propuestas: list[Propuesta] = []
+        self.remitentes: dict[str, Remitente] = {}
+        ruta_decisiones = Path(ruta_decisiones or Path(__file__).resolve().parent / "datos" / "decisiones.json")
+        try:
+            self.registro = RegistroDecisiones(ruta_decisiones)
+        except ValueError as e:
+            # Registro dañado: no lo tocamos y empezamos uno nuevo al lado.
+            messagebox.showerror("Registro de decisiones", f"{e}\nSe usará un registro nuevo.")
+            self.registro = RegistroDecisiones(ruta_decisiones.with_name(ruta_decisiones.stem + "_nuevo.json"))
+        self.bandeja = Bandeja([], self.registro)
 
         self._crear_estilos()
         self._crear_cabecera()
@@ -112,6 +135,8 @@ class VentanaPrincipal(tk.Tk):
         estilo.configure("TarjetaNumero.TLabel", background=TARJETA, foreground=TEXTO, font=(FUENTE, 22, "bold"))
         estilo.configure("TarjetaDetalle.TLabel", background=TARJETA, foreground=SECUNDARIO, font=(FUENTE, 9))
         estilo.configure("Secundario.TLabel", background=FONDO, foreground=SECUNDARIO, font=(FUENTE, 9))
+        estilo.configure("Tarjeta.TRadiobutton", background=TARJETA, foreground=TEXTO, font=(FUENTE, 10))
+        estilo.map("Tarjeta.TRadiobutton", background=[("active", TARJETA)])
 
         estilo.configure("Acento.TButton", background=ACENTO, foreground="white", borderwidth=0,
                          focusthickness=0, padding=(14, 7), font=(FUENTE, 10, "bold"))
@@ -154,7 +179,7 @@ class VentanaPrincipal(tk.Tk):
         textos = ttk.Frame(cabecera, style="Cabecera.TFrame")
         textos.pack(side="left")
         ttk.Label(textos, text="Clasificación de correos", style="Titulo.TLabel").pack(anchor="w")
-        ttk.Label(textos, text="UMivale · Reto 1 · Sprint 1 · Equipo 3", style="Subtitulo.TLabel").pack(anchor="w")
+        ttk.Label(textos, text="UMivale · Reto 1 · Sprint 2 · Equipo 3", style="Subtitulo.TLabel").pack(anchor="w")
 
         botones = ttk.Frame(cabecera, style="Cabecera.TFrame")
         botones.pack(side="right")
@@ -176,7 +201,7 @@ class VentanaPrincipal(tk.Tk):
         fila.pack(fill="x")
         self.tarjetas: dict[str, tuple[ttk.Label, ttk.Label]] = {}
         datos = [("total", "Correos cargados"), ("dudosos", "Dudosos"),
-                 ("repartir", "Se podrían repartir"), ("coinciden", "Coinciden con la respuesta")]
+                 ("pendientes", "Pendientes de revisar"), ("coinciden", "Coinciden con la respuesta")]
         for columna, (clave, titulo) in enumerate(datos):
             fila.columnconfigure(columna, weight=1, uniform="tarjetas")
             tarjeta = ttk.Frame(fila, style="Tarjeta.TFrame", padding=(16, 12))
@@ -219,6 +244,7 @@ class VentanaPrincipal(tk.Tk):
         self.tabla.tag_configure("impar", background="#F9FAFB")
         self.tabla.tag_configure("dudoso", background=DUDOSO, foreground=DUDOSO_TEXTO)
         self.tabla.tag_configure("no_coincide", foreground=ERROR_TEXTO)
+        self.tabla.tag_configure("decidido", foreground=OK_TEXTO)
         barra_v = ttk.Scrollbar(marco_tabla, orient="vertical", command=self.tabla.yview)
         self.tabla.configure(yscrollcommand=barra_v.set)
         self.tabla.pack(side="left", fill="both", expand=True)
@@ -233,6 +259,7 @@ class VentanaPrincipal(tk.Tk):
                                background=TARJETA, foreground=TEXTO, font=(FUENTE, 10), padx=0, pady=8,
                                cursor="arrow", state="disabled")
         self.detalle.pack(fill="both", expand=True)
+        self._crear_panel_decision(marco_detalle)
         self.detalle.tag_configure("asunto", font=(FUENTE, 13, "bold"), spacing3=4)
         self.detalle.tag_configure("dato", foreground=SECUNDARIO, font=(FUENTE, 9))
         self.detalle.tag_configure("seccion", font=(FUENTE, 9, "bold"), foreground=SECUNDARIO, spacing1=12)
@@ -245,6 +272,36 @@ class VentanaPrincipal(tk.Tk):
         self._escribir_detalle([("Selecciona un correo de la tabla para ver por qué se propone lo que se propone.",
                                  "dato")])
 
+    def _crear_panel_decision(self, padre: ttk.Frame) -> None:
+        """Panel para resolver un dudoso: se muestra solo con un dudoso pendiente."""
+        self.marco_decision = ttk.Frame(padre, style="Tarjeta.TFrame", padding=(0, 8, 0, 0))
+        tk.Frame(self.marco_decision, height=1, background=BORDE).pack(fill="x", pady=(0, 8))
+        ttk.Label(self.marco_decision, text="DECISIÓN", style="TarjetaTitulo.TLabel").pack(anchor="w")
+        self.opcion = tk.StringVar()
+        self.marco_opciones = ttk.Frame(self.marco_decision, style="Tarjeta.TFrame")
+        self.marco_opciones.pack(fill="x", pady=(4, 6))
+
+        campos = ttk.Frame(self.marco_decision, style="Tarjeta.TFrame")
+        campos.pack(fill="x")
+        campos.columnconfigure(1, weight=1)
+        self.categoria_final = tk.StringVar()
+        self.destino_final = tk.StringVar()
+        try:
+            usuario = getpass.getuser()
+        except Exception:  # en algunos sistemas no se puede saber el usuario
+            usuario = ""
+        self.quien_decide = tk.StringVar(value=usuario)
+        ttk.Label(campos, text="Categoría", style="TarjetaDetalle.TLabel").grid(row=0, column=0, sticky="w", pady=2)
+        ttk.Combobox(campos, textvariable=self.categoria_final, values=[c.value for c in Categoria],
+                     state="readonly").grid(row=0, column=1, sticky="ew", padx=(8, 0), pady=2)
+        ttk.Label(campos, text="Destino", style="TarjetaDetalle.TLabel").grid(row=1, column=0, sticky="w", pady=2)
+        self.combo_destino = ttk.Combobox(campos, textvariable=self.destino_final)
+        self.combo_destino.grid(row=1, column=1, sticky="ew", padx=(8, 0), pady=2)
+        ttk.Label(campos, text="Decide", style="TarjetaDetalle.TLabel").grid(row=2, column=0, sticky="w", pady=2)
+        ttk.Entry(campos, textvariable=self.quien_decide).grid(row=2, column=1, sticky="ew", padx=(8, 0), pady=2)
+        ttk.Button(self.marco_decision, text="Guardar decisión", style="Acento.TButton",
+                   command=self._guardar_decision).pack(anchor="e", pady=(8, 0))
+
     def _crear_barra_estado(self) -> None:
         self.estado = ttk.Label(self, text="Carga los correos y el listado de delegaciones.",
                                 style="Secundario.TLabel", padding=(24, 0, 24, 12))
@@ -254,7 +311,7 @@ class VentanaPrincipal(tk.Tk):
 
     def _elegir_correos(self) -> None:
         ruta = filedialog.askopenfilename(title="Correos de ejemplo",
-                                          filetypes=[("CSV o JSON", "*.csv *.json"), ("Todos", "*.*")])
+                                          filetypes=[("CSV, JSON o .eml", "*.csv *.json *.eml"), ("Todos", "*.*")])
         if ruta:
             self.ruta_correos = Path(ruta)
             self._actualizar_etiqueta_archivos()
@@ -281,7 +338,9 @@ class VentanaPrincipal(tk.Tk):
         except ErrorDeCarga as e:
             messagebox.showerror("No se han podido cargar los datos", str(e))
             return
+        self.remitentes = remitentes
         self.propuestas = ClasificadorPorReglas(remitentes).clasificar_todos(correos)
+        self.bandeja = Bandeja(self.propuestas, self.registro)
         self._actualizar_tarjetas()
         self._rellenar_tabla()
         self.estado.config(text=resumir(self.propuestas).texto())
@@ -292,8 +351,9 @@ class VentanaPrincipal(tk.Tk):
         self.tarjetas["total"][1].config(text="en el archivo de prueba")
         self.tarjetas["dudosos"][0].config(text=str(r.dudosos))
         self.tarjetas["dudosos"][1].config(text=f"{r.porcentaje_dudosos:.0%} del total · referencia 10–15 %")
-        self.tarjetas["repartir"][0].config(text=str(r.total - r.dudosos))
-        self.tarjetas["repartir"][1].config(text="con confianza suficiente")
+        pendientes, desde = self.bandeja.cuantos_pendientes(), self.bandeja.pendiente_desde()
+        self.tarjetas["pendientes"][0].config(text=str(pendientes))
+        self.tarjetas["pendientes"][1].config(text=f"el más antiguo desde {desde}" if desde else "bandeja al día")
         if r.con_respuesta:
             self.tarjetas["coinciden"][0].config(text=f"{r.aciertos}/{r.con_respuesta}")
             self.tarjetas["coinciden"][1].config(text="validación con los datos de prueba")
@@ -303,11 +363,14 @@ class VentanaPrincipal(tk.Tk):
 
     def _rellenar_tabla(self) -> None:
         self.tabla.delete(*self.tabla.get_children())
-        visibles = filtrar(self.propuestas, self.busqueda.get(), self.filtro.get())
+        visibles = self._indices_visibles()
         for fila, indice in enumerate(visibles):
             p = self.propuestas[indice]
+            decidida = self.registro.decision_de(p) is not None
             etiquetas = ["par" if fila % 2 == 0 else "impar"]
-            if p.dudoso:
+            if decidida:
+                etiquetas.append("decidido")
+            elif p.dudoso:
                 etiquetas.append("dudoso")
             if p.acierta() is False:
                 etiquetas.append("no_coincide")
@@ -318,10 +381,20 @@ class VentanaPrincipal(tk.Tk):
                 p.categoria.value if p.categoria else "—",
                 p.destino.nombre if p.destino else "—",
                 f"{p.confianza:.0%}",
-                "●  Dudoso" if p.dudoso else "●  Para repartir",
+                "✓  Decidido" if decidida else ("●  Dudoso" if p.dudoso else "●  Para repartir"),
             ))
         if self.propuestas:
             self.estado.config(text=f"Mostrando {len(visibles)} de {len(self.propuestas)} correos")
+        self.marco_decision.pack_forget()
+
+    def _indices_visibles(self) -> list[int]:
+        decidida = lambda p: self.registro.decision_de(p) is not None  # noqa: E731
+        if self.filtro.get() != BANDEJA:
+            return filtrar(self.propuestas, self.busqueda.get(), self.filtro.get(), decidida)
+        # Bandeja: el orden lo da la clase Bandeja (del más antiguo al más reciente).
+        coinciden = set(filtrar(self.propuestas, self.busqueda.get(), "Todos los correos"))
+        posicion = {id(p): i for i, p in enumerate(self.propuestas)}
+        return [posicion[id(p)] for p in self.bandeja.pendientes() if posicion[id(p)] in coinciden]
 
     def _mostrar_detalle(self, _evento=None) -> None:
         seleccion = self.tabla.selection()
@@ -343,6 +416,19 @@ class VentanaPrincipal(tk.Tk):
             ("POR QUÉ\n", "seccion"),
             *[(f"•  {m}\n", "motivo") for m in p.motivos],
         ]
+        if len(p.alternativas) > 1:
+            partes.append(("OPCIONES MÁS PROBABLES\n", "seccion"))
+            partes += [(f"•  {o.categoria.value}  →  {o.destino or 'sin destino'}  ({o.porcentaje:.0%})\n",
+                        "motivo") for o in p.alternativas]
+        decision = self.registro.decision_de(p)
+        if decision:
+            partes += [
+                ("DECISIÓN TOMADA\n", "seccion"),
+                (f"{decision.categoria_final}  →  {decision.destino_final}\n", "propuesta"),
+                (f"Por {decision.decidido_por} el {decision.fecha_decision.replace('T', ' a las ')}"
+                 f"{'  ·  aceptó la propuesta' if decision.acepto_la_propuesta else '  ·  cambió la propuesta'}\n",
+                 "dato"),
+            ]
         if c.esperado:
             e = c.esperado
             coincide = {True: "coincide", False: "no coincide", None: ""}[p.acierta()]
@@ -352,6 +438,59 @@ class VentanaPrincipal(tk.Tk):
                  f"{'  (dudoso)' if e.dudoso else ''}  ·  {coincide}\n", "dato"),
             ]
         self._escribir_detalle(partes)
+        if p.dudoso and decision is None:
+            self._preparar_decision(p)
+        else:
+            self.marco_decision.pack_forget()
+
+    def _preparar_decision(self, p: Propuesta) -> None:
+        for hijo in self.marco_opciones.winfo_children():
+            hijo.destroy()
+        opciones = [(o.categoria.value, o.destino.nombre if o.destino else "") for o in p.alternativas]
+        for numero, (categoria, destino) in enumerate(opciones):
+            texto = f"{categoria}  →  {destino or 'elige destino'}"
+            ttk.Radiobutton(self.marco_opciones, text=texto, value=str(numero), variable=self.opcion,
+                            style="Tarjeta.TRadiobutton",
+                            command=lambda c=categoria, d=destino: self._usar_opcion(c, d)).pack(anchor="w")
+        destinos = [d.nombre for d in DESTINOS_CENTRALES]
+        delegaciones = sorted({r.delegacion.nombre for r in self.remitentes.values() if r.delegacion})
+        self.combo_destino.config(values=delegaciones + destinos)
+        if opciones:
+            self.opcion.set("0")
+            self._usar_opcion(*opciones[0])
+        else:
+            self.opcion.set("")
+            self._usar_opcion("", "")
+        self.marco_decision.pack(fill="x")
+
+    def _usar_opcion(self, categoria: str, destino: str) -> None:
+        self.categoria_final.set(categoria)
+        self.destino_final.set(destino)
+
+    def _guardar_decision(self) -> None:
+        seleccion = self.tabla.selection()
+        if not seleccion:
+            return
+        p = self.propuestas[int(seleccion[0])]
+        try:
+            decision = self.registro.registrar(p, self.categoria_final.get(), self.destino_final.get(),
+                                               self.quien_decide.get())
+        except ValueError as e:
+            messagebox.showwarning("Falta información", str(e))
+            return
+        except OSError as e:
+            messagebox.showerror("No se ha podido guardar", str(e))
+            return
+        self._actualizar_tarjetas()
+        self._rellenar_tabla()
+        self.estado.config(text=f"Decisión guardada: correo {p.correo.id} → {decision.destino_final}. "
+                                f"Quedan {self.bandeja.cuantos_pendientes()} pendientes.")
+        siguiente = self.tabla.get_children()
+        if siguiente and self.filtro.get() == BANDEJA:
+            self.tabla.selection_set(siguiente[0])
+            self._mostrar_detalle()
+        else:
+            self._escribir_detalle([("Decisión guardada.", "dato")])
 
     def _escribir_detalle(self, partes: list[tuple[str, str]]) -> None:
         self.detalle.config(state="normal")

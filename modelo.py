@@ -107,6 +107,23 @@ class Correo:
     cuerpo: str
     adjuntos: list[str] = field(default_factory=list)
     esperado: ResultadoEsperado | None = None
+    # Cabeceras de conversación (vienen en los .eml): sirven para R5 en el futuro.
+    message_id: str = ""
+    en_respuesta_a: str = ""
+
+    @property
+    def clave(self) -> str:
+        """Identifica el correo aunque se carguen archivos distintos con ids repetidos."""
+        return self.message_id or f"{self.id}|{self.remitente}|{self.fecha}"
+
+
+@dataclass(frozen=True)
+class Opcion:
+    """Una de las categorías posibles para un correo, con su destino y su peso."""
+
+    categoria: Categoria
+    destino: Destino | None
+    porcentaje: float  # parte de los puntos totales que se lleva esta categoría
 
 
 @dataclass
@@ -119,6 +136,7 @@ class Propuesta:
     confianza: float
     motivos: list[str]
     dudoso: bool
+    alternativas: list[Opcion] = field(default_factory=list)  # las 2 o 3 más probables
 
     @property
     def estado(self) -> str:
