@@ -14,11 +14,12 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from carga import ErrorDeCarga, cargar_correos, cargar_delegaciones
+from carga import ErrorDeCarga, cargar_delegaciones, cargar_muestra
 from clasificador import ClasificadorPorReglas
 from evaluacion import resumir
-from modelo import (ARCHIVO, DIR_ATENCION_CLIENTE, DIR_JURIDICA, DIR_MEDICA, DIR_ORGANIZACION,
-                    DIR_PRESTACIONES, DIR_TECNOLOGIA, Categoria, Propuesta, Remitente, normalizar)
+from modelo import (ARCHIVO, DIR_ATENCION_CLIENTE, DIR_INFRAESTRUCTURAS, DIR_JURIDICA, DIR_ORGANIZACION,
+                    DIR_PRESTACIONES, DIR_TECNOLOGIA, DM_CONCIERTOS, DM_ESPECIALISTAS, DM_HOSPITAL, DM_SECUELAS,
+                    Categoria, Propuesta, Remitente, normalizar)
 from revision import Bandeja, RegistroDecisiones
 
 # ---------- colores y tipografía ----------
@@ -40,8 +41,9 @@ ERROR_TEXTO = "#B91C1C"
 SELECCION = "#DBEAFE"
 FUENTE = "Segoe UI"
 CARPETA_ASSETS = Path(__file__).resolve().parent / "assets"
-DESTINOS_CENTRALES = [DIR_PRESTACIONES, DIR_MEDICA, DIR_ATENCION_CLIENTE, DIR_JURIDICA,
-                      DIR_ORGANIZACION, DIR_TECNOLOGIA, ARCHIVO]
+DESTINOS_CENTRALES = [DIR_PRESTACIONES, DM_HOSPITAL, DM_ESPECIALISTAS, DM_CONCIERTOS, DM_SECUELAS,
+                      DIR_ATENCION_CLIENTE, DIR_JURIDICA, DIR_INFRAESTRUCTURAS, DIR_ORGANIZACION,
+                      DIR_TECNOLOGIA, ARCHIVO]
 
 COLUMNAS = [
     ("id", "#", 44, False),
@@ -84,7 +86,7 @@ def filtrar(propuestas: list[Propuesta], texto: str, filtro: str, decidida=lambd
 
 
 class VentanaPrincipal(tk.Tk):
-    def __init__(self, ruta_correos: Path | None = None, ruta_delegaciones: Path | None = None,
+    def __init__(self, rutas_correos: list[Path] | Path | None = None, ruta_delegaciones: Path | None = None,
                  ruta_decisiones: Path | None = None):
         super().__init__()
         self.title("UMivale · Clasificación de correos")
@@ -96,8 +98,12 @@ class VentanaPrincipal(tk.Tk):
         if icono:
             self.iconphoto(True, icono)
 
-        self.ruta_correos = ruta_correos
-        self.ruta_delegaciones = ruta_delegaciones
+        if isinstance(rutas_correos, (str, Path)):
+            rutas_correos = [Path(rutas_correos)]
+        self.rutas_correos: list[Path] = list(rutas_correos or [])
+        self.ruta_delegaciones = ruta_delegaciones  # None: se usa el listado que venga con los correos
+        self.origen_correos = ""
+        self.origen_remitentes = ""
         self.propuestas: list[Propuesta] = []
         self.remitentes: dict[str, Remitente] = {}
         ruta_decisiones = Path(ruta_decisiones or Path(__file__).resolve().parent / "datos" / "decisiones.json")
@@ -116,7 +122,7 @@ class VentanaPrincipal(tk.Tk):
         self._crear_cuerpo()
         self._crear_barra_estado()
 
-        if ruta_correos and ruta_delegaciones:
+        if self.rutas_correos:
             self.clasificar()
 
     # ---------- estilos ----------
@@ -185,6 +191,8 @@ class VentanaPrincipal(tk.Tk):
         botones.pack(side="right")
         ttk.Button(botones, text="Cargar correos", style="Claro.TButton",
                    command=self._elegir_correos).pack(side="left", padx=4)
+        ttk.Button(botones, text="Cargar carpeta", style="Claro.TButton",
+                   command=self._elegir_carpeta).pack(side="left", padx=4)
         ttk.Button(botones, text="Cargar delegaciones", style="Claro.TButton",
                    command=self._elegir_delegaciones).pack(side="left", padx=4)
         ttk.Button(botones, text="Clasificar", style="Acento.TButton",
@@ -310,34 +318,59 @@ class VentanaPrincipal(tk.Tk):
     # ---------- acciones ----------
 
     def _elegir_correos(self) -> None:
-        ruta = filedialog.askopenfilename(title="Correos de ejemplo",
-                                          filetypes=[("CSV, JSON o .eml", "*.csv *.json *.eml"), ("Todos", "*.*")])
+        """Uno o varios .eml, el .zip de la muestra o un CSV/JSON (con Ctrl o Mayús se eligen varios)."""
+        rutas = filedialog.askopenfilenames(
+            title="Elige uno o varios correos, o el .zip de la muestra",
+            filetypes=[("Correos (.eml, .zip, .csv, .json)", "*.eml *.zip *.csv *.json"),
+                       ("Correos .eml", "*.eml"), ("Muestra en .zip", "*.zip"), ("Todos", "*.*")])
+        if rutas:
+            self.rutas_correos = [Path(r) for r in rutas]
+            self.clasificar()
+
+    def _elegir_carpeta(self) -> None:
+        """Una carpeta con correos .eml (también vale la carpeta de la muestra descomprimida)."""
+        ruta = filedialog.askdirectory(title="Elige la carpeta con los correos .eml")
         if ruta:
-            self.ruta_correos = Path(ruta)
-            self._actualizar_etiqueta_archivos()
+            self.rutas_correos = [Path(ruta)]
+            self.clasificar()
 
     def _elegir_delegaciones(self) -> None:
         ruta = filedialog.askopenfilename(title="Listado de delegaciones",
                                           filetypes=[("CSV o JSON", "*.csv *.json"), ("Todos", "*.*")])
         if ruta:
             self.ruta_delegaciones = Path(ruta)
-            self._actualizar_etiqueta_archivos()
+            if self.rutas_correos:
+                self.clasificar()
+            else:
+                self._actualizar_etiqueta_archivos()
 
     def _actualizar_etiqueta_archivos(self) -> None:
-        correos = self.ruta_correos.name if self.ruta_correos else "—"
-        delegaciones = self.ruta_delegaciones.name if self.ruta_delegaciones else "—"
-        self.etiqueta_archivos.config(text=f"Correos: {correos}   ·   Delegaciones: {delegaciones}")
+        correos = self.origen_correos or "—"
+        remitentes = self.origen_remitentes or (self.ruta_delegaciones.name if self.ruta_delegaciones else "—")
+        self.etiqueta_archivos.config(text=f"Correos: {correos}   ·   Remitentes: {remitentes}")
 
     def clasificar(self) -> None:
-        if not (self.ruta_correos and self.ruta_delegaciones):
-            messagebox.showwarning("Faltan archivos", "Carga primero los correos y el listado de delegaciones.")
+        if not self.rutas_correos:
+            messagebox.showwarning("Faltan correos", "Carga primero los correos (uno o varios, una carpeta o el .zip).")
             return
+        carpeta_datos = Path(__file__).resolve().parent / "datos"
         try:
-            remitentes = cargar_delegaciones(self.ruta_delegaciones)
-            correos = cargar_correos(self.ruta_correos)
+            muestra = cargar_muestra(self.rutas_correos)
+            if self.ruta_delegaciones is not None:  # el listado elegido a mano manda
+                remitentes = cargar_delegaciones(self.ruta_delegaciones)
+                self.origen_remitentes = self.ruta_delegaciones.name
+            elif muestra.remitentes is not None:     # el que viene con los correos
+                remitentes = muestra.remitentes
+                self.origen_remitentes = f"remitentes_dt.csv ({len(remitentes)})"
+            else:
+                remitentes = cargar_delegaciones(carpeta_datos / "delegaciones.csv")
+                self.origen_remitentes = "delegaciones.csv (de prueba)"
         except ErrorDeCarga as e:
             messagebox.showerror("No se han podido cargar los datos", str(e))
             return
+        correos = muestra.correos
+        self.origen_correos = f"{muestra.origen} ({len(correos)} correos)"
+        self._actualizar_etiqueta_archivos()
         self.remitentes = remitentes
         self.propuestas = ClasificadorPorReglas(remitentes).clasificar_todos(correos)
         self.bandeja = Bandeja(self.propuestas, self.registro)
@@ -348,7 +381,7 @@ class VentanaPrincipal(tk.Tk):
     def _actualizar_tarjetas(self) -> None:
         r = resumir(self.propuestas)
         self.tarjetas["total"][0].config(text=str(r.total))
-        self.tarjetas["total"][1].config(text="en el archivo de prueba")
+        self.tarjetas["total"][1].config(text=self.origen_correos or "")
         self.tarjetas["dudosos"][0].config(text=str(r.dudosos))
         self.tarjetas["dudosos"][1].config(text=f"{r.porcentaje_dudosos:.0%} del total · referencia 10–15 %")
         pendientes, desde = self.bandeja.cuantos_pendientes(), self.bandeja.pendiente_desde()

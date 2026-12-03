@@ -29,6 +29,18 @@ class Categoria(Enum):
     NO_RELEVANTE = "No relevante"
 
     @classmethod
+    def desde_codigo(cls, codigo: str) -> Categoria | None:
+        """Convierte el código de UMivale (BAJ, ASI, PRE…) en una categoría."""
+        codigos = {"BAJ": cls.BAJAS, "ASI": cls.ASISTENCIA, "PRE": cls.PRESTACIONES, "EMP": cls.EMPRESAS,
+                   "REC": cls.RECLAMACIONES, "INT": cls.INTERNOS, "NOR": cls.NO_RELEVANTE}
+        codigo = (codigo or "").strip().upper()
+        if not codigo:
+            return None
+        if codigo not in codigos:
+            raise ValueError(f"Código de categoría desconocido: «{codigo}»")
+        return codigos[codigo]
+
+    @classmethod
     def desde_texto(cls, texto: str) -> Categoria | None:
         """Convierte el texto de un CSV en una categoría (None si está vacío)."""
         buscado = normalizar(texto)
@@ -46,6 +58,7 @@ class TipoRemitente(Enum):
     ASESORIA = "asesoria"
     AUTONOMO = "autonomo"
     TERCERO = "tercero"
+    OTRO = "otro"
 
     @classmethod
     def desde_texto(cls, texto: str) -> TipoRemitente:
@@ -70,14 +83,18 @@ class Destino:
         return self.nombre
 
 
-# Direcciones centrales que nombra UMivale en sus respuestas.
+# Direcciones centrales, con los nombres exactos de catalogo_destinos.csv de UMivale.
 DIR_PRESTACIONES = Destino("Dir. Prestaciones")
-DIR_MEDICA = Destino("Dir. Médica")
+DM_HOSPITAL = Destino("Dir. Médica - Hospital")
+DM_ESPECIALISTAS = Destino("Dir. Médica - Especialistas")
+DM_CONCIERTOS = Destino("Dir. Médica - Conciertos Sanitarios")
+DM_SECUELAS = Destino("Dir. Médica - Secuelas & Valoración Funcional")
 DIR_ATENCION_CLIENTE = Destino("Dir. Atención al Cliente")
 DIR_JURIDICA = Destino("Dir. Jurídica")
+DIR_INFRAESTRUCTURAS = Destino("Dir. Infraestructuras, Aprovisionamientos y Organización")
 DIR_ORGANIZACION = Destino("Dir. Organización y Administración")
 DIR_TECNOLOGIA = Destino("Dir. Tecnología")
-ARCHIVO = Destino("Archivo (tras revisión)")
+ARCHIVO = Destino("Archivo (tras revisión)")  # «No relevante» no lleva destino en la muestra
 
 
 @dataclass(frozen=True)
@@ -147,13 +164,20 @@ class Propuesta:
         return " · ".join(self.motivos)
 
     def acierta(self) -> bool | None:
-        """Compara con la respuesta correcta. None si el correo no la trae."""
+        """¿Coinciden categoría y destino con la respuesta correcta? None si no la hay.
+
+        Como en la muestra de UMivale, un correo dudoso también lleva la categoría y
+        el destino que acabaría eligiendo la persona, así que se comparan siempre.
+        Si la respuesta correcta no tiene categoría, solo se mira que sea dudoso.
+        """
         esperado = self.correo.esperado
         if esperado is None:
             return None
-        if esperado.dudoso:
+        if esperado.categoria is None:
             return self.dudoso
-        if self.dudoso:
+        if self.categoria != esperado.categoria:
             return False
+        if self.categoria is Categoria.NO_RELEVANTE:
+            return True  # «No relevante» no tiene destino
         destino = self.destino.nombre if self.destino else ""
-        return self.categoria == esperado.categoria and destino == esperado.destino
+        return destino == esperado.destino

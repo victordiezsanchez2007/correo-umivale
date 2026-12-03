@@ -140,3 +140,59 @@ class TestCargaEml(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMuestraUMivale(unittest.TestCase):
+    """Formato de la muestra de UMivale: CSV con «;», códigos de DT y etiquetas aparte."""
+
+    def _crear_muestra(self, carpeta: Path) -> None:
+        (carpeta / "correos").mkdir()
+        (carpeta / "correos" / "C001.eml").write_text(EML, encoding="utf-8")
+        (carpeta / "correos" / "C002.eml").write_text(EML.replace("abc123", "def456"), encoding="utf-8")
+        (carpeta / "catalogo_destinos.csv").write_text(
+            "codigo;destino;tipo\nDT_Z08;Z08 - Valencia Centro & Sur;DT\n", encoding="utf-8")
+        (carpeta / "remitentes_dt.csv").write_text(
+            "email;nombre;tipo_remitente;empresa;dt\ntrabajador1@correo-ejemplo.es;Ana;trabajador;;DT_Z08\n",
+            encoding="utf-8")
+        (carpeta / "etiquetas.csv").write_text(
+            "id_correo;id_solicitud;categoria;destino_principal;dudoso\nC001;1;BAJ;DT_Z08;no\n"
+            "C001;2;PRE;DIR_PRE;no\nC002;1;BAJ;DT_Z08;si\n", encoding="utf-8")
+
+    def test_carpeta_completa(self):
+        from carga import cargar_muestra
+        with tempfile.TemporaryDirectory() as tmp:
+            self._crear_muestra(Path(tmp))
+            m = cargar_muestra(tmp)
+        self.assertEqual([c.id for c in m.correos], ["C001", "C002"])
+        self.assertEqual(m.remitentes["trabajador1@correo-ejemplo.es"].delegacion.nombre, "Z08 - Valencia Centro & Sur")
+        self.assertEqual(m.correos[0].esperado.categoria, Categoria.BAJAS)   # primera solicitud
+        self.assertTrue(m.correos[1].esperado.dudoso)
+
+    def test_algunos_correos_sueltos_encuentran_los_csv(self):
+        from carga import cargar_muestra
+        with tempfile.TemporaryDirectory() as tmp:
+            self._crear_muestra(Path(tmp))
+            m = cargar_muestra([Path(tmp) / "correos" / "C002.eml"])
+        self.assertEqual(len(m.correos), 1)
+        self.assertIsNotNone(m.remitentes)
+        self.assertTrue(m.con_respuestas)
+
+    def test_zip(self):
+        import shutil
+        from carga import cargar_muestra
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp) / "muestra"
+            raiz.mkdir()
+            self._crear_muestra(raiz)
+            zip_ = shutil.make_archive(str(Path(tmp) / "muestra"), "zip", tmp, "muestra")
+            m = cargar_muestra(zip_)
+        self.assertEqual(len(m.correos), 2)
+        self.assertEqual(len(m.remitentes), 1)
+
+    def test_archivo_que_no_es_un_correo(self):
+        from carga import cargar_muestra
+        with tempfile.TemporaryDirectory() as tmp:
+            otro = Path(tmp) / "nota.txt"
+            otro.write_text("hola", encoding="utf-8")
+            with self.assertRaises(ErrorDeCarga):
+                cargar_muestra([otro])

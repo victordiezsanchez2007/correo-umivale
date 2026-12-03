@@ -3,8 +3,12 @@
     python main.py              -> abre la ventana con los datos de ejemplo
     python main.py --consola    -> muestra el resultado en la terminal
     python main.py --correos otro.csv --delegaciones otro.csv
-    python main.py --correos carpeta_con_eml/      -> también lee correos .eml
+    python main.py --correos reto_1.zip            -> la muestra de UMivale tal cual
+    python main.py --correos C001.eml C002.eml     -> algunos correos sueltos
     python main.py --decisiones otro.json          -> otro registro de decisiones
+
+Si junto a los correos está remitentes_dt.csv, se usa ese listado salvo que se
+indique otro con --delegaciones.
 """
 from __future__ import annotations
 
@@ -12,7 +16,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from carga import ErrorDeCarga, cargar_correos, cargar_delegaciones
+from carga import ErrorDeCarga, cargar_delegaciones, cargar_muestra
 from clasificador import ClasificadorPorReglas
 from evaluacion import resumir
 from revision import Bandeja, RegistroDecisiones
@@ -20,10 +24,21 @@ from revision import Bandeja, RegistroDecisiones
 CARPETA_DATOS = Path(__file__).resolve().parent / "datos"
 
 
-def ejecutar_en_consola(ruta_correos: Path, ruta_delegaciones: Path, ruta_decisiones: Path) -> int:
-    try:
+def cargar_todo(rutas_correos: list[Path], ruta_delegaciones: Path | None):
+    """Correos y remitentes. El listado elegido a mano gana al que venga con los correos."""
+    muestra = cargar_muestra(rutas_correos)
+    if ruta_delegaciones is not None:
         remitentes = cargar_delegaciones(ruta_delegaciones)
-        correos = cargar_correos(ruta_correos)
+    elif muestra.remitentes is not None:
+        remitentes = muestra.remitentes
+    else:
+        remitentes = cargar_delegaciones(CARPETA_DATOS / "delegaciones.csv")
+    return muestra.correos, remitentes
+
+
+def ejecutar_en_consola(rutas_correos: list[Path], ruta_delegaciones: Path | None, ruta_decisiones: Path) -> int:
+    try:
+        correos, remitentes = cargar_todo(rutas_correos, ruta_delegaciones)
     except ErrorDeCarga as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
@@ -32,7 +47,7 @@ def ejecutar_en_consola(ruta_correos: Path, ruta_delegaciones: Path, ruta_decisi
         categoria = p.categoria.value if p.categoria else "—"
         destino = p.destino.nombre if p.destino else "—"
         coincide = {True: "coincide", False: "NO coincide", None: ""}[p.acierta()]
-        print(f"[{p.correo.id:>2}] {p.correo.asunto[:45]:<45} -> {categoria} / {destino} "
+        print(f"[{p.correo.id:>4}] {p.correo.asunto[:45]:<45} -> {categoria} / {destino} "
               f"({p.estado}, {p.confianza:.0%}) {coincide}")
         for m in p.motivos:
             print(f"       · {m}")
@@ -50,9 +65,11 @@ def ejecutar_en_consola(ruta_correos: Path, ruta_delegaciones: Path, ruta_decisi
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Clasificador de correos de UMivale (Sprint 1)")
-    parser.add_argument("--correos", type=Path, default=CARPETA_DATOS / "correos_prueba.csv")
-    parser.add_argument("--delegaciones", type=Path, default=CARPETA_DATOS / "delegaciones.csv")
+    parser = argparse.ArgumentParser(description="Clasificador de correos de UMivale")
+    parser.add_argument("--correos", type=Path, nargs="+", default=[CARPETA_DATOS / "correos_prueba.csv"],
+                        help="uno o varios .eml, carpetas, un .zip o un CSV/JSON de correos")
+    parser.add_argument("--delegaciones", type=Path, default=None,
+                        help="listado de remitentes (por defecto, el que venga con los correos)")
     parser.add_argument("--decisiones", type=Path, default=CARPETA_DATOS / "decisiones.json",
                         help="archivo donde se guardan las decisiones de la persona que revisa")
     parser.add_argument("--consola", action="store_true", help="mostrar el resultado sin abrir la ventana")

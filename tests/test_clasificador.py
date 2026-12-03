@@ -44,7 +44,7 @@ class TestR1ProponerCategoriaYDestino(unittest.TestCase):
     def test_ingreso_hospitalario_va_a_direccion_medica(self):
         p = self.clasificador.clasificar(correo("Ingreso hospitalario", "Me han ingresado en el hospital"))
         self.assertEqual(p.categoria, Categoria.ASISTENCIA)
-        self.assertEqual(p.destino.nombre, "Dir. Médica")
+        self.assertEqual(p.destino.nombre, "Dir. Médica - Hospital")
 
     def test_cita_normal_va_a_la_dt(self):
         p = self.clasificador.clasificar(correo("Cambiar cita de rehabilitación", "¿Me dais otra cita?"))
@@ -84,12 +84,12 @@ class TestR2aDetectarDudosos(unittest.TestCase):
         self.assertIsNone(p.destino)
         self.assertIn("Remitente no encontrado", p.texto_motivo)
 
-    def test_remitente_desconocido_es_dudoso_aunque_vaya_a_una_direccion_central(self):
-        # Regla de UMivale: «si un remitente no aparece en el listado, el correo se tratará como dudoso».
+    def test_remitente_desconocido_que_va_a_una_direccion_central_no_es_dudoso_por_eso(self):
+        # Regla 5 de la muestra de UMivale: solo es dudoso si el destino sería una DT.
         p = self.clasificador.clasificar(
             correo("Requerimiento judicial", "Procedimiento 1/2026", ["oficio_juzgado.pdf"], "juzgado@x.es"))
-        self.assertTrue(p.dudoso)
-        self.assertIn("Remitente no encontrado", p.texto_motivo)
+        self.assertFalse(p.dudoso)
+        self.assertIn("Remitente fuera del listado", p.texto_motivo)
 
     def test_correo_sin_texto_es_dudoso(self):
         p = self.clasificador.clasificar(correo("Adjunto documentación", "", ["IMG_0001.jpg"]))

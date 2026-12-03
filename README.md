@@ -20,9 +20,23 @@ macOS; en Linux puede que haya que instalarlo (`sudo apt install python3-tk`).
 python main.py              # abre la ventana con los datos de ejemplo
 python main.py --consola    # el mismo resultado, en la terminal
 python main.py --correos otros.csv --delegaciones otras.csv
-python main.py --correos carpeta_con_eml/      # correos .eml de UMivale
+python main.py --correos reto_1.zip            # la muestra de UMivale tal cual
+python main.py --correos C001.eml C002.eml     # algunos correos sueltos
 python main.py --decisiones otro.json          # otro registro de decisiones
 ```
+
+## Cargar la muestra de UMivale
+
+En la ventana hay tres formas:
+
+- **Cargar correos**: elige uno o varios `.eml` (con Ctrl o Mayús) o directamente el `.zip`.
+- **Cargar carpeta**: la carpeta descomprimida de la muestra o su carpeta `correos/`.
+- **Cargar delegaciones**: solo si quieres usar otro listado de remitentes.
+
+Si junto a los correos están `remitentes_dt.csv`, `etiquetas.csv` y
+`catalogo_destinos.csv` (como en la muestra), se usan solos: el listado de
+remitentes, la respuesta correcta de cada correo y los nombres de los destinos.
+Funciona aunque solo elijas algunos correos de la carpeta.
 
 ## Cómo se usa la bandeja
 
@@ -36,7 +50,7 @@ python main.py --decisiones otro.json          # otro registro de decisiones
    correo sale de la bandeja. Al volver a abrir la aplicación, sigue fuera.
 4. «Mostrar → Ya decididos» enseña lo que se ha decidido.
 
-Pruebas (29 pruebas de los criterios de aceptación):
+Pruebas (33 pruebas de los criterios de aceptación):
 
 ```bash
 python -m pytest            # si tenéis pytest (pip install pytest)
@@ -48,7 +62,7 @@ python -m unittest discover -s tests   # sin instalar nada
 | Archivo | Qué hace |
 |---|---|
 | `modelo.py` | Clases del dominio: `Correo`, `Remitente`, `Categoria`, `Destino`, `Propuesta`. Sin lógica. |
-| `carga.py` | Lee los correos (CSV, JSON o `.eml`) y el listado de delegaciones, y da errores claros si falta algo. |
+| `carga.py` | Lee los correos (`.eml` sueltos, carpeta, `.zip`, CSV o JSON), el listado de remitentes y las respuestas correctas de la muestra de UMivale, y da errores claros si falta algo. |
 | `clasificador.py` | `ClasificadorPorReglas`: puntúa palabras clave, elige categoría y destino y detecta dudosos. |
 | `revision.py` | `Bandeja` (dudosos pendientes por antigüedad) y `RegistroDecisiones` (guarda y lee las decisiones en JSON). Sin Tkinter. |
 | `evaluacion.py` | Resumen para validar: cuántos dudosos y cuántos coinciden con la respuesta correcta. |
@@ -69,8 +83,8 @@ python -m unittest discover -s tests   # sin instalar nada
    una dirección central (Prestaciones, Médica, Atención al Cliente, Jurídica,
    Organización y Administración, Tecnología).
 4. Es **dudoso** si: no hay pistas, hay señales contradictorias, el texto y el
-   adjunto apuntan a categorías distintas, el remitente no está en el listado
-   (regla de UMivale), la confianza está por debajo del umbral (0,6 por defecto)
+   adjunto apuntan a categorías distintas, hace falta la DT y el remitente no está
+   en el listado, la confianza está por debajo del umbral (0,6 por defecto)
    o parece «No relevante» (nunca se archiva sin revisión).
 
 ## Decisiones y límites conocidos
@@ -78,8 +92,11 @@ python -m unittest discover -s tests   # sin instalar nada
 - **Los datos de prueba los hemos escrito nosotros** a partir de los ejemplos de
   UMivale. Que coincidan 15 de 15 no demuestra la calidad real: hay que repetir la
   prueba con la muestra de UMivale cuando llegue.
-- **Remitente fuera del listado:** desde el Sprint 2 siempre es dudoso, como dice
-  UMivale. En el Sprint 1 solo lo era si el destino era una DT.
+- **Remitente fuera del listado:** es dudoso solo si el destino sería una DT, como
+  dice la regla 5 del `LEEME.md` de la muestra. (El 2/12 lo cambiamos a «siempre
+  dudoso» y la muestra nos confirmó que no.)
+- **Destinos:** usamos los nombres exactos de `catalogo_destinos.csv` (por ejemplo,
+  Dir. Médica se divide en Hospital, Especialistas, Conciertos y Secuelas).
 - **Proveedores y facturas:** UMivale menciona dos direcciones posibles; de momento
   usamos «Dir. Organización y Administración».
 - No lee el contenido de los adjuntos (solo su nombre), no reparte de verdad y

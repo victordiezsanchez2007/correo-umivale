@@ -18,11 +18,15 @@ from dataclasses import dataclass
 from modelo import (
     ARCHIVO,
     DIR_ATENCION_CLIENTE,
+    DIR_INFRAESTRUCTURAS,
     DIR_JURIDICA,
-    DIR_MEDICA,
     DIR_ORGANIZACION,
     DIR_PRESTACIONES,
     DIR_TECNOLOGIA,
+    DM_CONCIERTOS,
+    DM_ESPECIALISTAS,
+    DM_HOSPITAL,
+    DM_SECUELAS,
     Categoria,
     Correo,
     Destino,
@@ -70,15 +74,24 @@ INTERNOS: dict[str, tuple[Destino, list[str]]] = {
         "requerimiento judicial", "juzgado", "procedimiento", "tribunal", "oficio",
         "diligencia",
     ]),
-    "proveedores": (DIR_ORGANIZACION, ["factura", "proveedor", "presupuesto", "albarán", "pedido"]),
+    # Facturas a pagar: Dir. Organización y Administración (regla de la muestra de UMivale).
+    "facturas": (DIR_ORGANIZACION, ["factura", "albarán", "pago pendiente", "factura vencida"]),
+    # Ofertas y compras de proveedores: Dir. Infraestructuras, Aprovisionamientos y Organización.
+    "proveedores": (DIR_INFRAESTRUCTURAS, ["proveedor", "presupuesto", "oferta comercial", "pedido",
+                                           "suministro"]),
     "tecnologia": (DIR_TECNOLOGIA, [
         "web", "aplicación", "app", "contraseña", "no puedo acceder", "error al entrar",
     ]),
 }
 
-# Palabras que mandan la asistencia sanitaria a Dir. Médica en vez de a la DT.
-PALABRAS_DIR_MEDICA = ["hospital", "ingreso", "ingresado", "especialista", "traumatólogo",
-                       "secuelas", "centro concertado"]
+# Asistencia que va a un servicio de Dir. Médica en vez de a la DT del remitente.
+SERVICIOS_DIR_MEDICA: list[tuple[Destino, list[str]]] = [
+    (DM_HOSPITAL, ["hospital", "hospitalario", "ingreso", "ingresado", "urgencias"]),
+    (DM_SECUELAS, ["secuelas", "valoración funcional", "incapacidad permanente"]),
+    (DM_CONCIERTOS, ["centro concertado", "clínica concertada", "concertado", "reembolso", "factura de la clínica"]),
+    (DM_ESPECIALISTAS, ["especialista", "traumatólogo", "cardiólogo", "neurólogo", "resonancia",
+                        "segunda opinión"]),
+]
 
 # Peso de cada parte del correo.
 PESO_ASUNTO = 2
@@ -155,8 +168,10 @@ class ClasificadorPorReglas:
         if categoria is Categoria.INTERNOS:
             destino, _ = max(INTERNOS.values(), key=lambda d: sum(_contiene(texto, p) for p in d[1]))
             return destino, False
-        if categoria is Categoria.ASISTENCIA and any(_contiene(texto, p) for p in PALABRAS_DIR_MEDICA):
-            return DIR_MEDICA, False
+        if categoria is Categoria.ASISTENCIA:
+            for servicio, palabras in SERVICIOS_DIR_MEDICA:
+                if any(_contiene(texto, p) for p in palabras):
+                    return servicio, False
         # Bajas, empresas y asistencia normal: la DT de quien escribe.
         return (remitente.delegacion if remitente else None), True
 
@@ -206,14 +221,16 @@ class ClasificadorPorReglas:
 
         texto_completo = f"{asunto} {cuerpo} {adjuntos}"
         destino, necesita_dt = self._destino(primera, remitente, texto_completo)
-        # Regla de UMivale: «si un remitente no aparece en el listado, el correo se
-        # tratará como dudoso», vaya a una DT o a una dirección central.
-        if remitente is None:
+        # Regla 5 de la muestra de UMivale (LEEME.md): un remitente fuera del listado
+        # es dudoso si el destino sería una DT; si va a una dirección central, no.
+        if necesita_dt and destino is None:
             dudoso = True
-            motivos.append("Remitente no encontrado en el listado de delegaciones")
-        elif necesita_dt and destino is None:
-            dudoso = True
-            motivos.append("El remitente no tiene DT asignada en el listado")
+            if remitente is None:
+                motivos.append("Remitente no encontrado en el listado: no sabemos su DT")
+            else:
+                motivos.append("El remitente no tiene DT asignada en el listado")
+        elif remitente is None:
+            motivos.append("Remitente fuera del listado (no hace falta: va a una dirección central)")
 
         if primera is Categoria.NO_RELEVANTE:
             dudoso = True
