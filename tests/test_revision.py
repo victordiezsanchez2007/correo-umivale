@@ -3,6 +3,7 @@ y de la carga de correos .eml.
 
 Se ejecutan con:  python -m pytest   (o  python -m unittest discover -s tests)
 """
+import io
 import json
 import sys
 import tempfile
@@ -196,3 +197,52 @@ class TestMuestraUMivale(unittest.TestCase):
             otro.write_text("hola", encoding="utf-8")
             with self.assertRaises(ErrorDeCarga):
                 cargar_muestra([otro])
+
+
+class TestLecturaAdjuntos(unittest.TestCase):
+    def test_palabras_reconocibles(self):
+        import adjuntos
+        self.assertEqual(adjuntos.palabras_reconocibles("PARTE MÉDICO DE BAJA · 12/11 ~~ x"), 3)  # «DE» no cuenta
+        self.assertEqual(adjuntos.palabras_reconocibles("|| -- ~ 12 ;; 4"), 0)
+
+    def test_formato_que_no_se_lee(self):
+        import adjuntos
+        lectura = adjuntos.leer_adjunto("tabla.xlsx", b"no importa")
+        self.assertEqual(lectura.metodo, "sin_soporte")
+        self.assertTrue(lectura.legible)
+
+    def test_archivo_danado_se_trata_como_ilegible(self):
+        import adjuntos
+        if not adjuntos.PDF_DISPONIBLE:
+            self.skipTest("pypdf no está instalado")
+        lectura = adjuntos.leer_adjunto("roto.pdf", b"esto no es un pdf")
+        self.assertFalse(lectura.legible)
+
+    def test_ocr_de_una_imagen(self):
+        import adjuntos
+        if not adjuntos.OCR_DISPONIBLE:
+            self.skipTest("Tesseract no está instalado")
+        from PIL import Image, ImageDraw, ImageFont
+        imagen = Image.new("RGB", (1400, 300), "white")
+        try:
+            fuente = ImageFont.truetype("DejaVuSans.ttf", 60)
+        except OSError:
+            self.skipTest("No hay fuente para dibujar el texto de prueba")
+        ImageDraw.Draw(imagen).text((40, 100), "PARTE MEDICO DE BAJA DEL TRABAJADOR", fill="black", font=fuente)
+        datos = io.BytesIO()
+        imagen.save(datos, format="PNG")
+        lectura = adjuntos._leer_sin_cache("foto.png", datos.getvalue())
+        self.assertIn("BAJA", lectura.texto.upper())
+
+    def test_adjunto_ilegible_da_su_motivo(self):
+        from clasificador import ClasificadorPorReglas
+        c = Correo("1", "", "x@y.es", "Documentación", "", ["IMG_0001.jpg"], adjuntos_ilegibles=["IMG_0001.jpg"])
+        p = ClasificadorPorReglas({}).clasificar(c)
+        self.assertTrue(p.dudoso)
+        self.assertIn("Adjunto ilegible", p.texto_motivo)
+
+    def test_el_contenido_del_adjunto_ayuda_a_clasificar(self):
+        from clasificador import ClasificadorPorReglas
+        c = Correo("1", "", "x@y.es", "Documentación", "Os lo mando", ["IMG_0001.jpg"],
+                   texto_adjuntos="PARTE MÉDICO DE BAJA POR INCAPACIDAD TEMPORAL parte de baja")
+        self.assertEqual(ClasificadorPorReglas({}).clasificar(c).categoria, Categoria.BAJAS)

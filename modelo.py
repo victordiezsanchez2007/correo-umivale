@@ -127,6 +127,9 @@ class Correo:
     # Cabeceras de conversación (vienen en los .eml): sirven para R5 en el futuro.
     message_id: str = ""
     en_respuesta_a: str = ""
+    # Contenido leído de los adjuntos (R7, si hay pypdf/Tesseract) y los que no se han podido leer.
+    texto_adjuntos: str = ""
+    adjuntos_ilegibles: list[str] = field(default_factory=list)
 
     @property
     def clave(self) -> str:

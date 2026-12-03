@@ -5,3 +5,5 @@ __pycache__/
 # Decisiones que se guardan al usar la aplicación
 datos/decisiones*.json
 datos/*.tmp
+# Caché del texto leído de los adjuntos
+datos/.cache_adjuntos.json

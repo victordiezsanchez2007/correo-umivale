@@ -50,7 +50,24 @@ Funciona aunque solo elijas algunos correos de la carpeta.
    correo sale de la bandeja. Al volver a abrir la aplicación, sigue fuera.
 4. «Mostrar → Ya decididos» enseña lo que se ha decidido.
 
-Pruebas (38 pruebas de los criterios de aceptación):
+## Leer el contenido de los adjuntos (opcional)
+
+Sin esto la aplicación funciona, pero solo ve el **nombre** de los adjuntos. Con
+esto lee el texto de los PDF y, con OCR, el de las fotos y los escaneos. Todo se
+hace en vuestro ordenador: los documentos no se envían a ningún servicio.
+
+1. `pip install -r requirements.txt` (pypdf, pytesseract y Pillow).
+2. Para las fotos, instalar el programa **Tesseract** en Windows con el
+   instalador de UB Mannheim (https://github.com/UB-Mannheim/tesseract/wiki).
+   En la instalación, marcad el idioma **Spanish** (y **Catalan** si queréis).
+   La aplicación lo encuentra sola en `C:\Program Files\Tesseract-OCR`.
+3. Abrid la aplicación: la barra de abajo dice si puede leer PDF y fotos.
+
+La primera vez que se carga la muestra tarda alrededor de un minuto (lee unas 40
+fotos y escaneos). Lo leído se guarda en `datos/.cache_adjuntos.json` y las
+siguientes veces tarda un par de segundos.
+
+Pruebas (44 pruebas de los criterios de aceptación):
 
 ```bash
 python -m pytest            # si tenéis pytest (pip install pytest)
@@ -64,6 +81,7 @@ python -m unittest discover -s tests   # sin instalar nada
 | `modelo.py` | Clases del dominio: `Correo`, `Remitente`, `Categoria`, `Destino`, `Propuesta`. Sin lógica. |
 | `carga.py` | Lee los correos (`.eml` sueltos, carpeta, `.zip`, CSV o JSON), el listado de remitentes y las respuestas correctas de la muestra de UMivale, y da errores claros si falta algo. |
 | `clasificador.py` | `ClasificadorPorReglas`: puntúa palabras clave, elige categoría y destino y detecta dudosos. |
+| `adjuntos.py` | Lee el texto de los adjuntos: PDF con pypdf y fotos con OCR (Tesseract). Opcional. |
 | `revision.py` | `Bandeja` (dudosos pendientes por antigüedad) y `RegistroDecisiones` (guarda y lee las decisiones en JSON). Sin Tkinter. |
 | `evaluacion.py` | Resumen para validar: cuántos dudosos y cuántos coinciden con la respuesta correcta. |
 | `interfaz.py` | La ventana: tarjetas con el resumen, buscador y filtro (todos, dudosos, para repartir, no coinciden), tabla de resultados y panel con el detalle y el porqué de cada propuesta. Solo muestra. |
@@ -113,14 +131,16 @@ python -m unittest discover -s tests   # sin instalar nada
 
 Sin ajustar nada correo a correo (las respuestas correctas solo se usan para comparar):
 
-| | Antes de las mejoras | Después |
-|---|---|---|
-| Correos que reparte solo | 46 | 48 |
-| … de los que acierta | 43 (93 %) | 45 (94 %) |
-| Dudosos | 54 | 52 |
-| Categoría correcta | 62 / 100 | 64 / 100 |
+| | Primera prueba | + vocabulario y respuestas | + lectura de adjuntos |
+|---|---|---|---|
+| Correos que reparte solo | 46 | 48 | 57 |
+| … de los que acierta | 43 (93 %) | 45 (94 %) | **56 (98 %)** |
+| Dudosos | 54 | 52 | 43 |
+| Categoría correcta | 62 / 100 | 64 / 100 | 79 / 100 |
 
-Mejoras: vocabulario en catalán/valenciano, quejas sin la palabra «reclamación»,
-publicidad sin la palabra «oferta» y respuestas al mismo destino que su original.
-El mayor límite sigue siendo que no lee el contenido de los adjuntos: muchos
-correos son solo una foto o un PDF y por eso salen dudosos.
+Referencia de UMivale: en lo que se reparte solo, como mucho 1 fallo de cada 20
+(95 %), y un 10–15 % de dudosos. Lo primero se cumple; lo segundo todavía no.
+
+**Ojo:** hemos usado esta misma muestra para mejorar las reglas y para medir, así
+que estas cifras son optimistas. La prueba de verdad será la muestra ampliada que
+UMivale enviará en el segundo semestre.

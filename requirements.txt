@@ -1,0 +1,6 @@
+# Opcionales: para leer el contenido de los adjuntos (PDF y fotos).
+# Sin ellas la aplicación funciona igual, pero solo usa el nombre de los adjuntos.
+pypdf>=4
+pytesseract>=0.3
+pillow>=10
+# Además hay que instalar el programa Tesseract con el idioma español (ver README).

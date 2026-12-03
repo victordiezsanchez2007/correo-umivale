@@ -20,6 +20,7 @@ from email.parser import BytesParser
 from email.utils import parseaddr, parsedate_to_datetime
 from pathlib import Path
 
+import adjuntos as lector_adjuntos
 from modelo import (
     Categoria,
     Correo,
@@ -140,7 +141,7 @@ def cargar_delegaciones(ruta: str | Path) -> dict[str, Remitente]:
 
 # ---------- correos .eml ----------
 
-def correo_desde_eml(datos: bytes, nombre: str) -> Correo:
+def correo_desde_eml(datos: bytes, nombre: str, leer_adjuntos: bool = True) -> Correo:
     """Convierte un .eml en un Correo. El id es el nombre del archivo (C001.eml -> C001)."""
     mensaje = BytesParser(policy=policy.default).parsebytes(datos)
     try:
@@ -151,7 +152,16 @@ def correo_desde_eml(datos: bytes, nombre: str) -> Correo:
     cuerpo = cuerpo_parte.get_content() if cuerpo_parte else ""
     if cuerpo_parte is not None and cuerpo_parte.get_content_subtype() == "html":
         cuerpo = re.sub(r"<[^>]+>", " ", cuerpo)  # quitar etiquetas HTML
-    adjuntos = [parte.get_filename() for parte in mensaje.iter_attachments() if parte.get_filename()]
+    partes = [p for p in mensaje.iter_attachments() if p.get_filename()]
+    adjuntos = [p.get_filename() for p in partes]
+    textos, ilegibles = [], []
+    if leer_adjuntos:
+        for parte in partes:
+            lectura = lector_adjuntos.leer_adjunto(parte.get_filename(), parte.get_payload(decode=True) or b"")
+            if lectura.texto:
+                textos.append(lectura.texto)
+            if not lectura.legible:
+                ilegibles.append(parte.get_filename())
     return Correo(
         id=Path(nombre).stem,
         fecha=fecha,
@@ -161,6 +171,8 @@ def correo_desde_eml(datos: bytes, nombre: str) -> Correo:
         adjuntos=adjuntos,
         message_id=str(mensaje["Message-ID"] or "").strip(),
         en_respuesta_a=str(mensaje["In-Reply-To"] or "").strip(),
+        texto_adjuntos=" ".join(textos),
+        adjuntos_ilegibles=ilegibles,
     )
 
 
@@ -205,7 +217,7 @@ def _anexos_cerca(carpetas: set[Path]) -> dict[str, str]:
     return anexos
 
 
-def cargar_muestra(rutas: str | Path | list[str | Path]) -> Muestra:
+def cargar_muestra(rutas: str | Path | list[str | Path], leer_adjuntos: bool = True) -> Muestra:
     """Carga uno o varios .eml, carpetas, .zip o un CSV/JSON de correos.
 
     Si junto a los correos hay `remitentes_dt.csv`, `etiquetas.csv` y
@@ -247,9 +259,10 @@ def cargar_muestra(rutas: str | Path | list[str | Path]) -> Muestra:
     correos = []
     for nombre, datos in emls:
         try:
-            correos.append(correo_desde_eml(datos, nombre))
+            correos.append(correo_desde_eml(datos, nombre, leer_adjuntos))
         except (ValueError, LookupError) as e:
             raise ErrorDeCarga(f"No se ha podido leer {Path(nombre).name}: {e}") from e
+    lector_adjuntos.guardar_cache()
 
     catalogo = catalogo_desde_filas(_filas_de_texto(anexos[ARCHIVO_CATALOGO])) if ARCHIVO_CATALOGO in anexos else {}
     remitentes = None

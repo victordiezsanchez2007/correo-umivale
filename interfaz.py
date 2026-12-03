@@ -14,6 +14,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+import adjuntos as lector_adjuntos
 from carga import ErrorDeCarga, cargar_delegaciones, cargar_muestra
 from clasificador import ClasificadorPorReglas
 from evaluacion import resumir
@@ -354,6 +355,9 @@ class VentanaPrincipal(tk.Tk):
             messagebox.showwarning("Faltan correos", "Carga primero los correos (uno o varios, una carpeta o el .zip).")
             return
         carpeta_datos = Path(__file__).resolve().parent / "datos"
+        self.estado.config(text="Cargando correos y leyendo adjuntos… (la primera vez puede tardar un minuto)")
+        self.config(cursor="watch")
+        self.update_idletasks()
         try:
             muestra = cargar_muestra(self.rutas_correos)
             if self.ruta_delegaciones is not None:  # el listado elegido a mano manda
@@ -368,6 +372,8 @@ class VentanaPrincipal(tk.Tk):
         except ErrorDeCarga as e:
             messagebox.showerror("No se han podido cargar los datos", str(e))
             return
+        finally:
+            self.config(cursor="")
         correos = muestra.correos
         self.origen_correos = f"{muestra.origen} ({len(correos)} correos)"
         self._actualizar_etiqueta_archivos()
@@ -376,7 +382,7 @@ class VentanaPrincipal(tk.Tk):
         self.bandeja = Bandeja(self.propuestas, self.registro)
         self._actualizar_tarjetas()
         self._rellenar_tabla()
-        self.estado.config(text=resumir(self.propuestas).texto())
+        self.estado.config(text=f"{resumir(self.propuestas).texto()}   ·   {lector_adjuntos.estado()}")
 
     def _actualizar_tarjetas(self) -> None:
         r = resumir(self.propuestas)
@@ -441,6 +447,11 @@ class VentanaPrincipal(tk.Tk):
             (f"Adjuntos: {', '.join(c.adjuntos) or 'ninguno'}\n", "dato"),
             ("MENSAJE\n", "seccion"),
             (f"{c.cuerpo or '(sin texto)'}\n", "cuerpo"),
+            *([("TEXTO LEÍDO DE LOS ADJUNTOS\n", "seccion"),
+               (f"{c.texto_adjuntos[:400]}{'…' if len(c.texto_adjuntos) > 400 else ''}\n", "dato")]
+              if c.texto_adjuntos else []),
+            *([(f"No se han podido leer: {', '.join(c.adjuntos_ilegibles)}\n", "dudoso")]
+              if c.adjuntos_ilegibles else []),
             ("PROPUESTA\n", "seccion"),
             (f"{p.categoria.value if p.categoria else 'Sin categoría'}  →  {p.destino or 'sin destino'}\n",
              "propuesta"),

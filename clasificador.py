@@ -109,7 +109,9 @@ INTERNOS: dict[str, tuple[Destino, list[str]]] = {
 
 # Asistencia que va a un servicio de Dir. Médica en vez de a la DT del remitente.
 SERVICIOS_DIR_MEDICA: list[tuple[Destino, list[str]]] = [
-    (DM_HOSPITAL, ["hospital", "hospitalario", "ingreso", "ingresado", "urgencias"]),
+    # Asistencia hospitalaria = estar o haber estado ingresado; nombrar un hospital no basta.
+    (DM_HOSPITAL, ["ingreso hospitalario", "ingresado", "ingresada", "hospitalización", "hospitalizado",
+                   "urgencias", "intervención quirúrgica", "operación quirúrgica"]),
     (DM_SECUELAS, ["secuelas", "valoración funcional", "incapacidad permanente"]),
     (DM_CONCIERTOS, ["centro concertado", "clínica concertada", "concertado", "reembolso", "factura de la clínica"]),
     (DM_ESPECIALISTAS, ["especialista", "traumatólogo", "cardiólogo", "neurólogo", "resonancia",
@@ -120,6 +122,7 @@ SERVICIOS_DIR_MEDICA: list[tuple[Destino, list[str]]] = [
 PESO_ASUNTO = 2
 PESO_ADJUNTO = 2
 PESO_CUERPO = 1
+PESO_CONTENIDO_ADJUNTO = 1   # texto leído del adjunto (PDF u OCR): ayuda, pero puede traer ruido
 
 UMBRAL_POR_DEFECTO = 0.6     # por debajo, el correo es dudoso
 PUNTOS_SUFICIENTES = 3       # con menos puntos hay «poca información»
@@ -180,8 +183,19 @@ class ClasificadorPorReglas:
 
     # ---------- destino ----------
 
-    def _destino(self, categoria: Categoria, remitente: Remitente | None, texto: str) -> tuple[Destino | None, bool]:
-        """Devuelve (destino, necesita_dt)."""
+    @staticmethod
+    def _servicio_medico(texto_correo: str, contenido: str) -> Destino | None:
+        """El servicio de Dir. Médica con más pistas; lo que dice el correo pesa más que el formulario."""
+        puntos = {}
+        for servicio, palabras in SERVICIOS_DIR_MEDICA:
+            puntos[servicio] = sum(2 * _contiene(texto_correo, p) + _contiene(contenido, p) for p in palabras)
+        mejor = max(puntos, key=puntos.get)
+        return mejor if puntos[mejor] > 0 else None
+
+    def _destino(self, categoria: Categoria, remitente: Remitente | None, texto: str,
+                 contenido: str = "") -> tuple[Destino | None, bool]:
+        """Devuelve (destino, necesita_dt). `texto` es el del correo y `contenido`, el de los adjuntos."""
+        texto_y_contenido = f"{texto} {contenido}"
         if categoria is Categoria.PRESTACIONES:
             return DIR_PRESTACIONES, False
         if categoria is Categoria.RECLAMACIONES:
@@ -189,12 +203,12 @@ class ClasificadorPorReglas:
         if categoria is Categoria.NO_RELEVANTE:
             return ARCHIVO, False
         if categoria is Categoria.INTERNOS:
-            destino, _ = max(INTERNOS.values(), key=lambda d: sum(_contiene(texto, p) for p in d[1]))
+            destino, _ = max(INTERNOS.values(), key=lambda d: sum(_contiene(texto_y_contenido, p) for p in d[1]))
             return destino, False
         if categoria is Categoria.ASISTENCIA:
-            for servicio, palabras in SERVICIOS_DIR_MEDICA:
-                if any(_contiene(texto, p) for p in palabras):
-                    return servicio, False
+            servicio = self._servicio_medico(texto, contenido)
+            if servicio:
+                return servicio, False
         # Bajas, empresas y asistencia normal: la DT de quien escribe.
         return (remitente.delegacion if remitente else None), True
 
@@ -204,12 +218,14 @@ class ClasificadorPorReglas:
         asunto = normalizar(correo.asunto)
         cuerpo = normalizar(correo.cuerpo)
         adjuntos = _texto_adjuntos(correo.adjuntos)
+        contenido = normalizar(correo.texto_adjuntos)
         remitente = self.remitentes.get(correo.remitente)
 
         pistas = self._puntuar({
             "asunto": (asunto, PESO_ASUNTO),
             "cuerpo": (cuerpo, PESO_CUERPO),
             "adjunto": (adjuntos, PESO_ADJUNTO),
+            "contenido del adjunto": (contenido, PESO_CONTENIDO_ADJUNTO),
         })
         if remitente and remitente.tipo in (TipoRemitente.EMPRESA, TipoRemitente.ASESORIA) \
                 and pistas[Categoria.EMPRESAS]:
@@ -221,8 +237,10 @@ class ClasificadorPorReglas:
 
         # Sin ninguna pista no se puede proponer nada.
         if p1 == 0:
-            return Propuesta(correo, None, None, 0.0,
-                             ["Poca información: ni el texto ni el nombre del adjunto dan pistas"], True)
+            motivo = "Poca información: ni el texto ni el adjunto dan pistas"
+            if correo.adjuntos_ilegibles:  # regla 9 de UMivale
+                motivo = f"Adjunto ilegible ({', '.join(correo.adjuntos_ilegibles)}): no se sabe el trámite"
+            return Propuesta(correo, None, None, 0.0, [motivo], True)
 
         confianza = (p1 / (p1 + p2)) * min(1.0, p1 / PUNTOS_SUFICIENTES)
         motivos: list[str] = []
@@ -230,20 +248,23 @@ class ClasificadorPorReglas:
 
         if p1 < PUNTOS_SUFICIENTES:
             dudoso = True
-            motivos.append("Poca información para decidir")
+            if correo.adjuntos_ilegibles:
+                motivos.append(f"Adjunto ilegible ({', '.join(correo.adjuntos_ilegibles)}) y poca información")
+            else:
+                motivos.append("Poca información para decidir")
         if p2 > 0 and p2 >= MARGEN_CONTRADICCION * p1:
             dudoso = True
             motivos.append(f"Señales contradictorias: también podría ser «{segunda.value}»")
 
         # Texto y adjunto por separado: si apuntan a categorías distintas, es dudoso.
         del_texto = self._mejor(self._puntuar({"t": (f"{asunto} {cuerpo}", 1)}))
-        del_adjunto = self._mejor(self._puntuar({"a": (adjuntos, 1)}))
+        del_adjunto = self._mejor(self._puntuar({"a": (f"{adjuntos} {contenido}", 1)}))
         if del_texto and del_adjunto and del_texto != del_adjunto:
             dudoso = True
             motivos.append(f"El texto apunta a «{del_texto.value}» y el adjunto a «{del_adjunto.value}»")
 
-        texto_completo = f"{asunto} {cuerpo} {adjuntos}"
-        destino, necesita_dt = self._destino(primera, remitente, texto_completo)
+        texto_correo = f"{asunto} {cuerpo} {adjuntos}"
+        destino, necesita_dt = self._destino(primera, remitente, texto_correo, contenido)
         # Regla 5 de la muestra de UMivale (LEEME.md): un remitente fuera del listado
         # es dudoso si el destino sería una DT; si va a una dirección central, no.
         if necesita_dt and destino is None:
@@ -268,7 +289,7 @@ class ClasificadorPorReglas:
 
         total = sum(self._total(pistas[c]) for c in Categoria)
         alternativas = [
-            Opcion(c, self._destino(c, remitente, texto_completo)[0], round(self._total(pistas[c]) / total, 2))
+            Opcion(c, self._destino(c, remitente, texto_correo, contenido)[0], round(self._total(pistas[c]) / total, 2))
             for c in ordenadas[:3] if self._total(pistas[c]) > 0
         ]
         return Propuesta(correo, primera, destino, round(confianza, 2), motivos, dudoso, alternativas)
