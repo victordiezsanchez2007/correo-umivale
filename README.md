@@ -50,7 +50,7 @@ Funciona aunque solo elijas algunos correos de la carpeta.
    correo sale de la bandeja. Al volver a abrir la aplicación, sigue fuera.
 4. «Mostrar → Ya decididos» enseña lo que se ha decidido.
 
-Pruebas (33 pruebas de los criterios de aceptación):
+Pruebas (38 pruebas de los criterios de aceptación):
 
 ```bash
 python -m pytest            # si tenéis pytest (pip install pytest)
@@ -82,7 +82,9 @@ python -m unittest discover -s tests   # sin instalar nada
 3. El **destino** sale de la categoría: la DT del remitente (según el listado) o
    una dirección central (Prestaciones, Médica, Atención al Cliente, Jurídica,
    Organización y Administración, Tecnología).
-4. Es **dudoso** si: no hay pistas, hay señales contradictorias, el texto y el
+4. Si el correo **responde a otro** (cabecera `In-Reply-To`) que también está
+   cargado, va al mismo destino que el original (regla 6 de UMivale).
+5. Es **dudoso** si: no hay pistas, hay señales contradictorias, el texto y el
    adjunto apuntan a categorías distintas, hace falta la DT y el remitente no está
    en el listado, la confianza está por debajo del umbral (0,6 por defecto)
    o parece «No relevante» (nunca se archiva sin revisión).
@@ -105,3 +107,20 @@ python -m unittest discover -s tests   # sin instalar nada
 - El registro es un archivo local: sirve para una persona revisando, no para
   varias a la vez.
 - El umbral (0,6) y los pesos son iniciales: hay que ajustarlos con los datos.
+- Entiende palabras clave en castellano y en catalán/valenciano.
+
+## Resultados con la muestra de UMivale (100 correos, 3/12)
+
+Sin ajustar nada correo a correo (las respuestas correctas solo se usan para comparar):
+
+| | Antes de las mejoras | Después |
+|---|---|---|
+| Correos que reparte solo | 46 | 48 |
+| … de los que acierta | 43 (93 %) | 45 (94 %) |
+| Dudosos | 54 | 52 |
+| Categoría correcta | 62 / 100 | 64 / 100 |
+
+Mejoras: vocabulario en catalán/valenciano, quejas sin la palabra «reclamación»,
+publicidad sin la palabra «oferta» y respuestas al mismo destino que su original.
+El mayor límite sigue siendo que no lee el contenido de los adjuntos: muchos
+correos son solo una foto o un PDF y por eso salen dudosos.

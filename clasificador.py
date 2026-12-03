@@ -61,18 +61,41 @@ PALABRAS_CLAVE: dict[Categoria, list[str]] = {
     Categoria.RECLAMACIONES: [
         "reclamación", "queja", "quejarme", "inaceptable", "hoja de reclamaciones",
         "nadie me contesta", "mal atendido", "indignado",
+        # Quejas que no dicen «reclamación»: el tono también cuenta (respuesta de UMivale).
+        "no estoy conforme", "estoy harto", "estoy harta", "es una vergüenza", "lamentable",
+        "pésima atención", "muy mal trato", "nadie me responde", "sigo esperando", "es intolerable",
     ],
     Categoria.NO_RELEVANTE: [
         "descuento", "oferta", "promoción", "publicidad", "newsletter", "webinar",
         "darte de baja", "darse de baja", "recibir más correos",
+        # Publicidad habitual que no usa la palabra «oferta».
+        "seminario", "jornada gratuita", "inscripción gratuita", "plazas limitadas", "boletín",
+        "si no desea recibir",
     ],
 }
+
+# Correos en catalán o valenciano (hay 8 en la muestra de UMivale). Se suman a las listas de arriba.
+PALABRAS_VALENCIANO: dict[Categoria, list[str]] = {
+    Categoria.BAJAS: ["baixa", "part de baixa", "part de confirmació", "part d'alta", "alta mèdica",
+                      "accident de treball", "incapacitat temporal"],
+    Categoria.ASISTENCIA: ["visita", "metge", "metgessa", "rehabilitació", "fisioteràpia", "informe mèdic",
+                           "especialista", "hospital", "proves"],
+    Categoria.PRESTACIONES: ["pagament", "pagament directe", "prestació", "cobrar", "no he cobrat",
+                             "cessament d'activitat", "risc durant l'embaràs", "lactància"],
+    Categoria.EMPRESAS: ["certificat", "estar al corrent", "adhesió", "cobertura", "empresa associada"],
+    Categoria.RECLAMACIONES: ["reclamació", "queixa", "queixar-me", "inacceptable", "no estic conforme"],
+    Categoria.NO_RELEVANTE: ["promoció", "descompte", "publicitat", "donar-se de baixa", "butlletí"],
+}
+for _categoria, _palabras in PALABRAS_VALENCIANO.items():
+    # Sin repetir las que se escriben igual en castellano (contarían dos veces).
+    _ya = {normalizar(p) for p in PALABRAS_CLAVE[_categoria]}
+    PALABRAS_CLAVE[_categoria] = PALABRAS_CLAVE[_categoria] + [p for p in _palabras if normalizar(p) not in _ya]
 
 # «Asuntos internos o de terceros» se divide en tres tipos, cada uno con su dirección.
 INTERNOS: dict[str, tuple[Destino, list[str]]] = {
     "judicial": (DIR_JURIDICA, [
         "requerimiento judicial", "juzgado", "procedimiento", "tribunal", "oficio",
-        "diligencia",
+        "diligencia", "jutjat", "requeriment",
     ]),
     # Facturas a pagar: Dir. Organización y Administración (regla de la muestra de UMivale).
     "facturas": (DIR_ORGANIZACION, ["factura", "albarán", "pago pendiente", "factura vencida"]),
@@ -251,4 +274,31 @@ class ClasificadorPorReglas:
         return Propuesta(correo, primera, destino, round(confianza, 2), motivos, dudoso, alternativas)
 
     def clasificar_todos(self, correos: list[Correo]) -> list[Propuesta]:
-        return [self.clasificar(c) for c in correos]
+        propuestas = [self.clasificar(c) for c in correos]
+        return self._aplicar_conversaciones(propuestas)
+
+    @staticmethod
+    def _aplicar_conversaciones(propuestas: list[Propuesta]) -> list[Propuesta]:
+        """R5 · Regla 6 de UMivale: una respuesta va al mismo destino que el correo original.
+
+        Usa la cabecera In-Reply-To del .eml. Si el original no está entre los correos
+        cargados, la respuesta se clasifica por su contenido, como cualquier otra.
+        """
+        por_id = {p.correo.message_id: p for p in propuestas if p.correo.message_id}
+        resultado = []
+        for p in propuestas:
+            original = por_id.get(p.correo.en_respuesta_a)
+            # Seguir la cadena hasta el primer correo (respuesta de una respuesta).
+            vistos = set()
+            while original and original.correo.en_respuesta_a in por_id and original.correo.message_id not in vistos:
+                vistos.add(original.correo.message_id)
+                original = por_id[original.correo.en_respuesta_a]
+            if original is None or original is p:
+                resultado.append(p)
+                continue
+            motivos = [f"Responde al correo {original.correo.id}: va al mismo destino que el original"]
+            if original.dudoso:
+                motivos.append(f"El original ({original.correo.id}) también es dudoso")
+            resultado.append(Propuesta(p.correo, original.categoria, original.destino, original.confianza,
+                                       motivos + original.motivos[-1:], original.dudoso, original.alternativas))
+        return resultado
