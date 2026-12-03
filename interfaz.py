@@ -186,7 +186,6 @@ class VentanaPrincipal(tk.Tk):
         textos = ttk.Frame(cabecera, style="Cabecera.TFrame")
         textos.pack(side="left")
         ttk.Label(textos, text="Clasificación de correos", style="Titulo.TLabel").pack(anchor="w")
-        ttk.Label(textos, text="UMivale · Reto 1 · Sprint 2 · Equipo 3", style="Subtitulo.TLabel").pack(anchor="w")
 
         botones = ttk.Frame(cabecera, style="Cabecera.TFrame")
         botones.pack(side="right")
