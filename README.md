@@ -48,7 +48,8 @@ Funciona aunque solo elijas algunos correos de la carpeta.
    pueden cambiar a mano.
 3. «Guardar decisión» la apunta en `datos/decisiones.json` (quién y cuándo) y el
    correo sale de la bandeja. Al volver a abrir la aplicación, sigue fuera.
-4. «Mostrar → Ya decididos» enseña lo que se ha decidido.
+4. «Mostrar → Ya decididos» enseña lo que se ha decidido, incluidos los que el
+   sistema da por válidos directamente.
 
 ## Leer el contenido de los adjuntos (opcional)
 

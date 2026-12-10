@@ -205,7 +205,7 @@ class VentanaPrincipal(tk.Tk):
                    command=self._elegir_carpeta).pack(side="left", padx=4)
         ttk.Button(botones, text="Cargar delegaciones", style="Claro.TButton",
                    command=self._elegir_delegaciones).pack(side="left", padx=4)
-        ttk.Button(botones, text="Clasificar", style="Acento.TButton",
+        ttk.Button(botones, text="Recargar", style="Acento.TButton",
                    command=self.clasificar).pack(side="left", padx=(4, 0))
         # Franja con los colores de la marca bajo la cabecera
         franja = tk.Frame(self, height=4, background=FONDO)
@@ -473,7 +473,8 @@ class VentanaPrincipal(tk.Tk):
         self.marco_decision.pack_forget()
 
     def _indices_visibles(self) -> list[int]:
-        decidida = lambda p: self.registro.decision_de(p) is not None  # noqa: E731  (validados o devueltos)
+        # Decididos: los que alguien validó o devolvió, y los que el sistema dio por válidos.
+        decidida = lambda p: self.registro.decision_de(p) is not None or self.bandeja.es_valido(p)  # noqa: E731
         if self.filtro.get() != BANDEJA:
             return filtrar(self.propuestas, self.busqueda.get(), self.filtro.get(), decidida)
         # Bandeja: el orden lo da la clase Bandeja (del más antiguo al más reciente).
