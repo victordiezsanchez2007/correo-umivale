@@ -57,7 +57,7 @@ COLUMNAS = [
 ]
 
 BANDEJA = "Bandeja de revisión (pendientes)"
-FILTROS = [BANDEJA, "Todos los correos", "Solo dudosos", "Solo para repartir", "Ya decididos",
+FILTROS = [BANDEJA, "Todos los correos", "Solo dudosos", "Solo válidos", "Ya decididos",
            "No coinciden con la respuesta"]
 
 
@@ -71,7 +71,7 @@ def filtrar(propuestas: list[Propuesta], texto: str, filtro: str, decidida=lambd
     for i, p in enumerate(propuestas):
         if filtro == "Solo dudosos" and not p.dudoso:
             continue
-        if filtro == "Solo para repartir" and p.dudoso:
+        if filtro == "Solo válidos" and p.dudoso:
             continue
         if filtro == "Ya decididos" and not decidida(p):
             continue
@@ -450,7 +450,7 @@ class VentanaPrincipal(tk.Tk):
             decidida = decision is not None and decision.es_valido
             pendiente = self.bandeja.es_pendiente(p)
             etiquetas = ["par" if fila % 2 == 0 else "impar"]
-            if decidida:
+            if decidida or not pendiente:
                 etiquetas.append("decidido")
             elif pendiente:
                 etiquetas.append("dudoso")
@@ -463,7 +463,7 @@ class VentanaPrincipal(tk.Tk):
                 p.categoria.value if p.categoria else "—",
                 p.destino.nombre if p.destino else "—",
                 f"{p.confianza:.0%}",
-                "✓  Decidido" if decidida else ("●  Dudoso" if pendiente else "●  Para repartir"),
+                "✓  Decidido" if decidida else ("●  Dudoso" if pendiente else "✓  Válido"),
             ))
         if self.propuestas:
             self.estado.config(text=f"Mostrando {len(visibles)} de {len(self.propuestas)} correos")
@@ -498,7 +498,7 @@ class VentanaPrincipal(tk.Tk):
             ("PROPUESTA\n", "seccion"),
             (f"{p.categoria.value if p.categoria else 'Sin categoría'}  →  {p.destino or 'sin destino'}\n",
              "propuesta"),
-            (f"{'Dudoso' if p.dudoso else 'Se podría repartir'}  ·  confianza {p.confianza:.0%}\n",
+            (f"{'Dudoso' if p.dudoso else 'Válido'}  ·  confianza {p.confianza:.0%}\n",
              "dudoso" if p.dudoso else "repartir"),
             ("POR QUÉ\n", "seccion"),
             *[(f"•  {m}\n", "motivo") for m in p.motivos],

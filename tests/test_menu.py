@@ -40,6 +40,12 @@ class TestReclasificar(Base):
         self.assertEqual(self.bandeja.pendientes(), [])
         self.assertEqual(self.bandeja.estado(self.dudoso), "Validado")
 
+    def test_lo_que_no_es_dudoso_es_valido_directamente(self):
+        self.assertEqual(self.bandeja.estado(self.valido), "Válido")
+        self.assertTrue(self.bandeja.es_valido(self.valido))
+        self.assertFalse(self.bandeja.es_valido(self.dudoso))
+        self.assertIsNone(self.registro.decision_de(self.valido))
+
     def test_valido_pasa_a_dudoso_y_entra_en_la_bandeja(self):
         self.registro.marcar_dudoso(self.valido, "ana")
         self.assertEqual([p.correo.id for p in self.bandeja.pendientes()], ["1", "2"])

@@ -160,7 +160,7 @@ class Propuesta:
 
     @property
     def estado(self) -> str:
-        return "Dudoso" if self.dudoso else "Se podría repartir"
+        return "Dudoso" if self.dudoso else "Válido"
 
     @property
     def texto_motivo(self) -> str:

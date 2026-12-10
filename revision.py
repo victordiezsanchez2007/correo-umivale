@@ -145,8 +145,12 @@ class Bandeja:
         """Cómo está el correo ahora mismo, teniendo en cuenta lo que haya decidido alguien."""
         decision = self.registro.decision_de(p)
         if decision is None:
-            return "Dudoso" if p.dudoso else "Para repartir"
+            return "Dudoso" if p.dudoso else "Válido"  # lo que no es dudoso pasa a válido directamente
         return "Validado" if decision.es_valido else "Devuelto a dudoso"
+
+    def es_valido(self, p: Propuesta) -> bool:
+        """Válido: lo validó una persona o el sistema no lo marcó como dudoso (y nadie lo devolvió)."""
+        return not self.es_pendiente(p)
 
     def pendientes(self) -> list[Propuesta]:
         dudosos = [p for p in self.propuestas if self.es_pendiente(p)]
