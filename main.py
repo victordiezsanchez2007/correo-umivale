@@ -2,6 +2,8 @@
 
     python main.py              -> abre la ventana con los datos de ejemplo
     python main.py --consola    -> muestra el resultado en la terminal
+    python main.py --menu       -> menú en la terminal para revisar y reclasificar
+                                   (dudoso -> válido, válido -> dudoso, deshacer)
     python main.py --correos otro.csv --delegaciones otro.csv
     python main.py --correos reto_1.zip            -> la muestra de UMivale tal cual
     python main.py --correos C001.eml C002.eml     -> algunos correos sueltos
@@ -64,6 +66,24 @@ def ejecutar_en_consola(rutas_correos: list[Path], ruta_delegaciones: Path | Non
     return 0
 
 
+def ejecutar_menu(rutas_correos: list[Path], ruta_delegaciones: Path | None, ruta_decisiones: Path) -> int:
+    from menu import MenuRevision
+
+    try:
+        correos, remitentes = cargar_todo(rutas_correos, ruta_delegaciones)
+        registro = RegistroDecisiones(ruta_decisiones)
+    except (ErrorDeCarga, ValueError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    propuestas = ClasificadorPorReglas(remitentes).clasificar_todos(correos)
+    try:
+        MenuRevision(propuestas, registro, remitentes).ejecutar()
+    except KeyboardInterrupt:
+        print()
+    print(f"Decisiones guardadas en {ruta_decisiones}")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Clasificador de correos de UMivale")
     parser.add_argument("--correos", type=Path, nargs="+", default=[CARPETA_DATOS / "correos_prueba.csv"],
@@ -73,7 +93,12 @@ def main() -> int:
     parser.add_argument("--decisiones", type=Path, default=CARPETA_DATOS / "decisiones.json",
                         help="archivo donde se guardan las decisiones de la persona que revisa")
     parser.add_argument("--consola", action="store_true", help="mostrar el resultado sin abrir la ventana")
+    parser.add_argument("--menu", action="store_true",
+                        help="menú interactivo en la terminal para revisar y reclasificar correos")
     args = parser.parse_args()
+
+    if args.menu:
+        return ejecutar_menu(args.correos, args.delegaciones, args.decisiones)
 
     if args.consola:
         return ejecutar_en_consola(args.correos, args.delegaciones, args.decisiones)

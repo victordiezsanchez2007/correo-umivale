@@ -12,6 +12,9 @@ from pathlib import Path
 
 from modelo import Propuesta
 
+VALIDO = "valido"   # la persona confirma categoría y destino: se puede repartir
+DUDOSO = "dudoso"   # la persona lo devuelve a la bandeja para que se revise
+
 
 @dataclass(frozen=True)
 class Decision:
@@ -27,6 +30,11 @@ class Decision:
     destino_final: str
     decidido_por: str
     fecha_decision: str  # ISO 8601
+    estado_final: str = VALIDO  # los registros antiguos no lo traen: eran todos válidos
+
+    @property
+    def es_valido(self) -> bool:
+        return self.estado_final == VALIDO
 
     @property
     def acepto_la_propuesta(self) -> bool:
@@ -60,8 +68,10 @@ class RegistroDecisiones:
         temporal.replace(self.ruta)  # así nunca queda un archivo a medio escribir
 
     def registrar(self, propuesta: Propuesta, categoria_final: str, destino_final: str,
-                  decidido_por: str, cuando: datetime | None = None) -> Decision:
-        if not categoria_final.strip() or not destino_final.strip():
+                  decidido_por: str, cuando: datetime | None = None, estado_final: str = VALIDO) -> Decision:
+        if estado_final not in (VALIDO, DUDOSO):
+            raise ValueError(f"Estado desconocido: «{estado_final}»")
+        if estado_final == VALIDO and (not categoria_final.strip() or not destino_final.strip()):
             raise ValueError("Hay que elegir una categoría y un destino")
         if not decidido_por.strip():
             raise ValueError("Hay que indicar quién toma la decisión")
@@ -77,10 +87,35 @@ class RegistroDecisiones:
             destino_final=destino_final.strip(),
             decidido_por=decidido_por.strip(),
             fecha_decision=(cuando or datetime.now()).isoformat(timespec="seconds"),
+            estado_final=estado_final,
         )
         self._decisiones[decision.clave_correo] = decision
         self._guardar()
         return decision
+
+    def validar_propuesta(self, propuesta: Propuesta, decidido_por: str,
+                          cuando: datetime | None = None) -> Decision:
+        """El correo no era dudoso: se da por buena la categoría y el destino propuestos."""
+        if propuesta.categoria is None:
+            raise ValueError("La propuesta no tiene categoría: hay que elegir una")
+        destino = propuesta.destino.nombre if propuesta.destino else ""
+        if not destino:
+            raise ValueError("La propuesta no tiene destino: hay que elegir uno")
+        return self.registrar(propuesta, propuesta.categoria.value, destino, decidido_por, cuando)
+
+    def marcar_dudoso(self, propuesta: Propuesta, decidido_por: str, cuando: datetime | None = None) -> Decision:
+        """Un correo que se iba a repartir vuelve a la bandeja para revisarlo."""
+        return self.registrar(propuesta,
+                              propuesta.categoria.value if propuesta.categoria else "",
+                              propuesta.destino.nombre if propuesta.destino else "",
+                              decidido_por, cuando, estado_final=DUDOSO)
+
+    def deshacer(self, propuesta: Propuesta) -> bool:
+        """Borra la decisión del correo (vuelve a lo que propuso el sistema). False si no había."""
+        if self._decisiones.pop(propuesta.correo.clave, None) is None:
+            return False
+        self._guardar()
+        return True
 
     def decision_de(self, propuesta: Propuesta) -> Decision | None:
         return self._decisiones.get(propuesta.correo.clave)
@@ -90,14 +125,31 @@ class RegistroDecisiones:
 
 
 class Bandeja:
-    """Los dudosos que nadie ha decidido todavía, del más antiguo al más reciente."""
+    """Los dudosos que nadie ha decidido todavía, del más antiguo al más reciente.
+
+    Entran los que el sistema marcó como dudosos y nadie ha validado, y también
+    los que una persona ha devuelto a la bandeja aunque el sistema los diera por buenos.
+    """
 
     def __init__(self, propuestas: list[Propuesta], registro: RegistroDecisiones):
         self.propuestas = propuestas
         self.registro = registro
 
+    def es_pendiente(self, p: Propuesta) -> bool:
+        decision = self.registro.decision_de(p)
+        if decision is None:
+            return p.dudoso
+        return not decision.es_valido
+
+    def estado(self, p: Propuesta) -> str:
+        """Cómo está el correo ahora mismo, teniendo en cuenta lo que haya decidido alguien."""
+        decision = self.registro.decision_de(p)
+        if decision is None:
+            return "Dudoso" if p.dudoso else "Para repartir"
+        return "Validado" if decision.es_valido else "Devuelto a dudoso"
+
     def pendientes(self) -> list[Propuesta]:
-        dudosos = [p for p in self.propuestas if p.dudoso and self.registro.decision_de(p) is None]
+        dudosos = [p for p in self.propuestas if self.es_pendiente(p)]
         return sorted(dudosos, key=lambda p: (p.correo.fecha or "9999", p.correo.id))
 
     def cuantos_pendientes(self) -> int:
