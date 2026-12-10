@@ -51,6 +51,12 @@ class TestReclasificar(Base):
         self.assertEqual([p.correo.id for p in self.bandeja.pendientes()], ["1", "2"])
         self.assertEqual(self.bandeja.estado(self.valido), "Devuelto a dudoso")
 
+    def test_un_valido_solo_se_puede_pasar_a_dudoso(self):
+        self.assertFalse(self.bandeja.se_puede_decidir(self.valido))
+        self.assertTrue(self.bandeja.se_puede_decidir(self.dudoso))
+        self.registro.marcar_dudoso(self.valido, "ana")
+        self.assertTrue(self.bandeja.se_puede_decidir(self.valido))  # devuelto: ya es un dudoso más
+
     def test_deshacer_vuelve_a_lo_que_propuso_el_sistema(self):
         self.registro.validar_propuesta(self.dudoso, "ana")
         self.assertTrue(self.registro.deshacer(self.dudoso))

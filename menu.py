@@ -126,21 +126,26 @@ class MenuRevision:
     def acciones(self, p: Propuesta) -> bool:
         """Pregunta qué hacer con un correo. Devuelve True si se ha cambiado algo."""
         opciones: list[tuple[str, str, Callable[[], None]]] = []
-        if p.categoria and p.destino:
+        editable = self.bandeja.se_puede_decidir(p)
+        if not editable:
+            self.salida("  Válido: se guarda en válidos directamente. Solo se puede pasar a dudoso.")
+        if editable and p.categoria and p.destino:
             opciones.append(("a", f"Aceptar como válido: {p.categoria.value} -> {p.destino}",
                              lambda: self.salida(f"  ✓ Válido: "
                                                  f"{self.registro.validar_propuesta(p, self.quien_decide()).destino_final}")))
-        otras = [o for o in p.alternativas if o.destino and (o.categoria, o.destino) != (p.categoria, p.destino)]
+        otras = [o for o in p.alternativas if editable and o.destino
+                 and (o.categoria, o.destino) != (p.categoria, p.destino)]
         for n, o in enumerate(otras, 1):
             opciones.append((str(n), f"Válido con otra opción: {o.categoria.value} -> {o.destino} ({o.porcentaje:.0%})",
                              lambda o=o: self.salida("  ✓ Válido: " + self.registro.registrar(
                                  p, o.categoria.value, o.destino.nombre, self.quien_decide()).destino_final)))
-        opciones.append(("c", "Válido, pero elegir categoría y destino a mano", lambda: self.elegir_a_mano(p)))
+        if editable:
+            opciones.append(("c", "Válido, pero elegir categoría y destino a mano", lambda: self.elegir_a_mano(p)))
         if not self.bandeja.es_pendiente(p):
             opciones.append(("d", "Pasar a dudoso (vuelve a la bandeja)",
                              lambda: (self.registro.marcar_dudoso(p, self.quien_decide()),
                                       self.salida("  ● Devuelto a la bandeja de dudosos"))))
-        if self.registro.decision_de(p):
+        if editable and self.registro.decision_de(p):
             opciones.append(("x", "Deshacer la decisión (vuelve a lo que propuso el sistema)",
                              lambda: (self.registro.deshacer(p), self.salida("  ↺ Decisión deshecha"))))
         opciones.append(("s", "Saltar / volver sin cambiar nada", lambda: None))

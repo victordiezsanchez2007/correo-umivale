@@ -152,6 +152,14 @@ class Bandeja:
         """Válido: lo validó una persona o el sistema no lo marcó como dudoso (y nadie lo devolvió)."""
         return not self.es_pendiente(p)
 
+    def se_puede_decidir(self, p: Propuesta) -> bool:
+        """Solo se decide (validar, cambiar categoría/destino) un dudoso o uno devuelto a la bandeja.
+
+        Lo que el sistema dio por válido se queda en válidos solo; lo único que se
+        puede hacer con él es pasarlo a dudoso.
+        """
+        return p.dudoso or self.es_pendiente(p)
+
     def pendientes(self) -> list[Propuesta]:
         dudosos = [p for p in self.propuestas if self.es_pendiente(p)]
         return sorted(dudosos, key=lambda p: (p.correo.fecha or "9999", p.correo.id))

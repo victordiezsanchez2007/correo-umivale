@@ -324,7 +324,7 @@ class VentanaPrincipal(tk.Tk):
         self.marco_opciones = ttk.Frame(self.marco_decision, style="Tarjeta.TFrame")
         self.marco_opciones.pack(fill="x", pady=(4, 6))
 
-        campos = ttk.Frame(self.marco_decision, style="Tarjeta.TFrame")
+        campos = self.campos_decision = ttk.Frame(self.marco_decision, style="Tarjeta.TFrame")
         campos.pack(fill="x")
         campos.columnconfigure(1, weight=1)
         self.categoria_final = tk.StringVar()
@@ -342,7 +342,10 @@ class VentanaPrincipal(tk.Tk):
         self.combo_destino.grid(row=1, column=1, sticky="ew", padx=(8, 0), pady=2)
         ttk.Label(campos, text="Decide", style="TarjetaDetalle.TLabel").grid(row=2, column=0, sticky="w", pady=2)
         ttk.Entry(campos, textvariable=self.quien_decide).grid(row=2, column=1, sticky="ew", padx=(8, 0), pady=2)
-        botones = ttk.Frame(self.marco_decision, style="Tarjeta.TFrame")
+        self.aviso_valido = ttk.Label(self.marco_decision, style="TarjetaDetalle.TLabel", wraplength=420,
+                                      text="Válido: se guarda en válidos directamente. "
+                                           "Solo se puede pasar a dudoso.")
+        botones = self.botones_decision = ttk.Frame(self.marco_decision, style="Tarjeta.TFrame")
         botones.pack(fill="x", pady=(8, 0))
         self.boton_validar = ttk.Button(botones, text="Guardar como válido", style="Acento.TButton",
                                         command=self._guardar_decision)
@@ -553,10 +556,20 @@ class VentanaPrincipal(tk.Tk):
         else:
             self.opcion.set("")
             self._usar_opcion("", "")
+        # Un válido del sistema no se decide: solo se puede pasar a dudoso.
+        editable = self.bandeja.se_puede_decidir(p)
+        for widget in (self.marco_opciones, self.campos_decision, self.aviso_valido, self.boton_validar):
+            widget.pack_forget()
+        if editable:
+            self.marco_opciones.pack(fill="x", pady=(4, 6), before=self.botones_decision)
+            self.campos_decision.pack(fill="x", before=self.botones_decision)
+            self.boton_validar.pack(side="right")
+        else:
+            self.aviso_valido.pack(anchor="w", pady=(4, 0), before=self.botones_decision)
         # Botones según el estado: un pendiente no se puede «pasar a dudoso», y sin decisión no hay nada que deshacer.
         self.boton_dudoso.pack_forget()
         self.boton_deshacer.pack_forget()
-        if decision:
+        if decision and editable:
             self.boton_deshacer.pack(side="left")
         if not self.bandeja.es_pendiente(p):
             self.boton_dudoso.pack(side="left", padx=(8 if decision else 0, 0))
@@ -571,6 +584,9 @@ class VentanaPrincipal(tk.Tk):
         if not seleccion:
             return
         p = self.propuestas[int(seleccion[0])]
+        if not self.bandeja.se_puede_decidir(p):
+            messagebox.showinfo("Correo válido", "Este correo ya es válido. Solo se puede pasar a dudoso.")
+            return
         try:
             decision = self.registro.registrar(p, self.categoria_final.get(), self.destino_final.get(),
                                                self.quien_decide.get())
