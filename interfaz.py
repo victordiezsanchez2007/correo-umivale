@@ -91,8 +91,7 @@ class VentanaPrincipal(tk.Tk):
                  ruta_decisiones: Path | None = None):
         super().__init__()
         self.title("UMivale · Clasificación de correos")
-        self.geometry("1320x760")
-        self.minsize(1000, 600)
+        self._ajustar_a_la_pantalla()
         self.configure(background=FONDO)
         self._imagenes: list[tk.PhotoImage] = []  # Tkinter necesita guardar la referencia
         icono = self._cargar_imagen("icono.png")
@@ -127,6 +126,17 @@ class VentanaPrincipal(tk.Tk):
             self.clasificar()
 
     # ---------- estilos ----------
+
+    def _ajustar_a_la_pantalla(self) -> None:
+        """Que quepa en cualquier pantalla, también en un portátil con el escalado de Windows."""
+        ancho, alto = self.winfo_screenwidth(), self.winfo_screenheight()
+        w, h = min(1320, ancho - 40), min(760, alto - 80)  # deja sitio a la barra de tareas
+        self.geometry(f"{w}x{h}+{max(0, (ancho - w) // 2)}+{max(0, (alto - h) // 3)}")
+        self.minsize(min(900, w), min(540, h))
+        try:
+            self.state("zoomed")  # en Windows se abre maximizada
+        except tk.TclError:
+            pass  # en otros sistemas no existe «zoomed»: se queda con el tamaño calculado
 
     def _crear_estilos(self) -> None:
         estilo = ttk.Style(self)
@@ -220,6 +230,24 @@ class VentanaPrincipal(tk.Tk):
             detalle = ttk.Label(tarjeta, text="", style="TarjetaDetalle.TLabel")
             detalle.pack(anchor="w")
             self.tarjetas[clave] = (numero, detalle)
+        self.fila_tarjetas = fila
+        self._tarjetas_compactas = False
+        self.bind("<Configure>", self._compactar_si_hace_falta, add="+")
+
+    def _compactar_si_hace_falta(self, evento=None) -> None:
+        """En pantallas bajas (portátiles) se quita la línea pequeña de las tarjetas para ganar sitio."""
+        if evento is not None and evento.widget is not self:
+            return
+        compactas = self.winfo_height() < 720
+        if compactas == self._tarjetas_compactas:
+            return
+        self._tarjetas_compactas = compactas
+        self.fila_tarjetas.configure(padding=(24, 8 if compactas else 18, 24, 4 if compactas else 6))
+        for _numero, detalle in self.tarjetas.values():
+            if compactas:
+                detalle.pack_forget()
+            else:
+                detalle.pack(anchor="w")
 
     def _crear_barra_filtros(self) -> None:
         barra = ttk.Frame(self, padding=(24, 10))
@@ -263,11 +291,18 @@ class VentanaPrincipal(tk.Tk):
         # Detalle
         marco_detalle = ttk.Frame(paneles, style="Tarjeta.TFrame", padding=(18, 14))
         ttk.Label(marco_detalle, text="DETALLE DEL CORREO", style="TarjetaTitulo.TLabel").pack(anchor="w")
-        self.detalle = tk.Text(marco_detalle, wrap="word", relief="flat", borderwidth=0, highlightthickness=0,
-                               background=TARJETA, foreground=TEXTO, font=(FUENTE, 10), padx=0, pady=8,
-                               cursor="arrow", state="disabled")
-        self.detalle.pack(fill="both", expand=True)
+        # El panel de decisión va abajo y se coloca antes que el texto, para que siempre tenga sitio;
+        # el texto del correo ocupa lo que quede y se desplaza con su barra.
         self._crear_panel_decision(marco_detalle)
+        self.marco_texto = ttk.Frame(marco_detalle, style="Tarjeta.TFrame")
+        self.marco_texto.pack(fill="both", expand=True)
+        self.detalle = tk.Text(self.marco_texto, wrap="word", relief="flat", borderwidth=0, highlightthickness=0,
+                               background=TARJETA, foreground=TEXTO, font=(FUENTE, 10), padx=0, pady=8,
+                               cursor="arrow", state="disabled", height=1)
+        barra_detalle = ttk.Scrollbar(self.marco_texto, orient="vertical", command=self.detalle.yview)
+        self.detalle.configure(yscrollcommand=barra_detalle.set)
+        barra_detalle.pack(side="right", fill="y")
+        self.detalle.pack(side="left", fill="both", expand=True)
         self.detalle.tag_configure("asunto", font=(FUENTE, 13, "bold"), spacing3=4)
         self.detalle.tag_configure("dato", foreground=SECUNDARIO, font=(FUENTE, 9))
         self.detalle.tag_configure("seccion", font=(FUENTE, 9, "bold"), foreground=SECUNDARIO, spacing1=12)
@@ -525,7 +560,7 @@ class VentanaPrincipal(tk.Tk):
             self.boton_deshacer.pack(side="left")
         if not self.bandeja.es_pendiente(p):
             self.boton_dudoso.pack(side="left", padx=(8 if decision else 0, 0))
-        self.marco_decision.pack(fill="x")
+        self.marco_decision.pack(side="bottom", fill="x", before=self.marco_texto)
 
     def _usar_opcion(self, categoria: str, destino: str) -> None:
         self.categoria_final.set(categoria)
