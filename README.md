@@ -15,7 +15,7 @@ donde una persona elige el destino final, y su decisión queda **guardada**.
   adjuntos PDF y fotos (**R7**), reclasificar (dudoso → válido, válido → dudoso,
   deshacer), botón «Recargar», menú en la terminal y script de evidencias.
 
-Versión de la entrega del 14/12: etiqueta `entrega-14dic`.
+Versión de la entrega del 14/12: etiqueta `entrega-14dic` (el último commit del 13/12 en `main`).
 
 ## Cómo ejecutarlo
 
