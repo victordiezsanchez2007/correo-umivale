@@ -1,4 +1,4 @@
-# Clasificador de correos · UMivale · Reto 1 · Sprint 2
+# Clasificador de correos · UMivale · Reto 1 · Proyecto I
 
 Equipo 3 · Víctor Díez Sánchez, Carlos Polo, Alejandro Castro, Alejandro Ruiz Vélez y Joan Balbastre
 
@@ -10,6 +10,12 @@ donde una persona elige el destino final, y su decisión queda **guardada**.
 - Sprint 1: **R1** (proponer categoría y destino) y **R2a** (detectar dudosos).
 - Sprint 2: **R2b** (bandeja de revisión) y **R6** (registro de decisiones), carga
   de correos `.eml` y regla de UMivale para remitentes fuera del listado.
+- Sprint 3 (hasta el 14/12): carga de la muestra de UMivale (varios `.eml`, carpeta
+  o `.zip`), respuestas que van al destino del original (**R5**), lectura de
+  adjuntos PDF y fotos (**R7**), reclasificar (dudoso → válido, válido → dudoso,
+  deshacer), botón «Recargar», menú en la terminal y script de evidencias.
+
+Versión de la entrega del 14/12: etiqueta `entrega-14dic`.
 
 ## Cómo ejecutarlo
 
@@ -23,7 +29,20 @@ python main.py --correos otros.csv --delegaciones otras.csv
 python main.py --correos reto_1.zip            # la muestra de UMivale tal cual
 python main.py --correos C001.eml C002.eml     # algunos correos sueltos
 python main.py --decisiones otro.json          # otro registro de decisiones
+python main.py --menu --correos reto_1.zip     # revisar y reclasificar desde la terminal
 ```
+
+Desde una copia limpia:
+
+```bash
+git clone https://github.com/victordiezsanchez2007/correo-umivale.git
+cd correo-umivale
+pip install -r requirements.txt   # opcional: solo para leer PDF y fotos
+python main.py
+```
+
+La muestra de UMivale (`reto_1.zip`) **no está en el repositorio**: hay que
+pedirla al equipo o al profesor y pasarla con `--correos`.
 
 ## Cargar la muestra de UMivale
 
@@ -68,7 +87,7 @@ La primera vez que se carga la muestra tarda alrededor de un minuto (lee unas 40
 fotos y escaneos). Lo leído se guarda en `datos/.cache_adjuntos.json` y las
 siguientes veces tarda un par de segundos.
 
-Pruebas (44 pruebas de los criterios de aceptación):
+Pruebas (56 pruebas de los criterios de aceptación):
 
 ```bash
 python -m pytest            # si tenéis pytest (pip install pytest)
@@ -86,10 +105,12 @@ python -m unittest discover -s tests   # sin instalar nada
 | `revision.py` | `Bandeja` (dudosos pendientes por antigüedad) y `RegistroDecisiones` (guarda y lee las decisiones en JSON). Sin Tkinter. |
 | `evaluacion.py` | Resumen para validar: cuántos dudosos y cuántos coinciden con la respuesta correcta. |
 | `interfaz.py` | La ventana: tarjetas con el resumen, buscador y filtro (todos, dudosos, válidos, no coinciden), tabla de resultados y panel con el detalle y el porqué de cada propuesta. Solo muestra. |
-| `main.py` | Arranca la ventana o el modo consola. |
+| `menu.py` | Menú en la terminal para revisar y reclasificar (usa la misma lógica y el mismo registro que la ventana). |
+| `main.py` | Arranca la ventana, el modo consola o el menú. |
+| `evaluar_muestra.py` | Evidencias de prueba con la muestra de UMivale: tablas por correo y por solicitud y resumen con denominadores. |
 | `assets/` | Logo de la cabecera e icono de la ventana. Si faltan, la aplicación funciona igual. |
 | `datos/` | 15 correos de prueba inventados (con su respuesta correcta) y el listado de delegaciones. |
-| `tests/` | Pruebas de R1, R2a y de la carga de datos. |
+| `tests/` | Pruebas de R1, R2a, R2b, R6, la carga de la muestra, los adjuntos y el menú. |
 
 ## Cómo decide el clasificador
 
@@ -120,15 +141,19 @@ python -m unittest discover -s tests   # sin instalar nada
   Dir. Médica se divide en Hospital, Especialistas, Conciertos y Secuelas).
 - **Proveedores y facturas:** UMivale menciona dos direcciones posibles; de momento
   usamos «Dir. Organización y Administración».
-- No lee el contenido de los adjuntos (solo su nombre), no reparte de verdad y
-  todavía no agrupa respuestas («RE:») ni divide correos con varias peticiones.
-  Las cabeceras de conversación ya se leen de los `.eml` para hacerlo más adelante.
+- No reparte de verdad (no envía correos) y no divide los correos con varias
+  peticiones: da una sola propuesta por correo. En la muestra hay 6 correos con dos
+  solicitudes.
+- Las respuestas («RE:») solo van al destino del original si el original también
+  está cargado.
+- La lectura de fotos depende de la calidad: 3 adjuntos de la muestra no se pueden
+  leer y esos correos van a revisión.
 - El registro es un archivo local: sirve para una persona revisando, no para
   varias a la vez.
 - El umbral (0,6) y los pesos son iniciales: hay que ajustarlos con los datos.
 - Entiende palabras clave en castellano y en catalán/valenciano.
 
-## Resultados con la muestra de UMivale (100 correos, 3/12)
+## Resultados con la muestra de UMivale (100 correos, 106 solicitudes)
 
 Sin ajustar nada correo a correo (las respuestas correctas solo se usan para comparar):
 
@@ -139,8 +164,23 @@ Sin ajustar nada correo a correo (las respuestas correctas solo se usan para com
 | Dudosos | 54 | 52 | 43 |
 | Categoría correcta | 62 / 100 | 64 / 100 | 79 / 100 |
 
+Por solicitud (106): categoría y destino correctos en 73 (69 %); bien repartidas
+o enviadas a revisión 103 (97 %). Las 3 restantes: C090 (ingreso hospitalario en
+valenciano que va a la DT en vez de a Dir. Médica - Hospital) y la segunda
+solicitud de C024 y C027.
+
 Referencia de UMivale: en lo que se reparte solo, como mucho 1 fallo de cada 20
-(95 %), y un 10–15 % de dudosos. Lo primero se cumple; lo segundo todavía no.
+(95 %), y un 10–15 % de dudosos. Lo primero se cumple (1 fallo de 57); lo segundo
+todavía no (43 %).
+
+Para repetir la medida y sacar las tablas de evidencias:
+
+```bash
+python evaluar_muestra.py reto_1.zip --salida evidencias
+```
+
+Las etiquetas de UMivale (`etiquetas.csv`) solo se leen para comparar: el
+clasificador no las ve.
 
 **Ojo:** hemos usado esta misma muestra para mejorar las reglas y para medir, así
 que estas cifras son optimistas. La prueba de verdad será la muestra ampliada que
