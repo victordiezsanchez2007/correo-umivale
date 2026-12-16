@@ -14,6 +14,7 @@ from modelo import Propuesta
 
 VALIDO = "valido"   # la persona confirma categoría y destino: se puede repartir
 DUDOSO = "dudoso"   # la persona lo devuelve a la bandeja para que se revise
+SISTEMA = "Sistema (automático)"  # quién «decide» los correos que el clasificador da por válidos
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,11 @@ class Decision:
     @property
     def es_valido(self) -> bool:
         return self.estado_final == VALIDO
+
+    @property
+    def es_automatica(self) -> bool:
+        """La apuntó el propio programa al dar el correo por válido, no una persona."""
+        return self.decidido_por == SISTEMA
 
     @property
     def acepto_la_propuesta(self) -> bool:
@@ -111,11 +117,51 @@ class RegistroDecisiones:
                               decidido_por, cuando, estado_final=DUDOSO)
 
     def deshacer(self, propuesta: Propuesta) -> bool:
-        """Borra la decisión del correo (vuelve a lo que propuso el sistema). False si no había."""
-        if self._decisiones.pop(propuesta.correo.clave, None) is None:
+        """Vuelve a lo que propuso el sistema. False si no había nada que deshacer.
+
+        Un dudoso vuelve a la bandeja. Un correo que el sistema daba por válido vuelve a
+        quedar apuntado como válido automático (no se borra del registro).
+        """
+        anterior = self._decisiones.get(propuesta.correo.clave)
+        if anterior is None or anterior.es_automatica:
             return False
+        del self._decisiones[propuesta.correo.clave]
+        if not propuesta.dudoso:
+            self._decisiones[propuesta.correo.clave] = self._decision_automatica(propuesta)
         self._guardar()
         return True
+
+    @staticmethod
+    def _decision_automatica(propuesta: Propuesta) -> Decision:
+        c = propuesta.correo
+        categoria = propuesta.categoria.value if propuesta.categoria else ""
+        destino = propuesta.destino.nombre if propuesta.destino else ""
+        return Decision(c.clave, c.id, c.remitente, c.asunto, categoria, destino, categoria, destino,
+                        SISTEMA, datetime.now().isoformat(timespec="seconds"), VALIDO)
+
+    def registrar_validos(self, propuestas: list[Propuesta]) -> int:
+        """Apunta como decididos los correos que el clasificador da por válidos.
+
+        Así el JSON tiene todo lo que se reparte: lo validado por el sistema y lo que
+        decide una persona en la bandeja. No toca lo que ya haya decidido una persona.
+        Devuelve cuántos ha apuntado o quitado. Se guarda una sola vez.
+        """
+        cambios = 0
+        for p in propuestas:
+            clave = p.correo.clave
+            actual = self._decisiones.get(clave)
+            if p.dudoso:
+                # Si con una versión anterior era válido y ahora es dudoso, se quita lo automático.
+                if actual is not None and actual.es_automatica:
+                    del self._decisiones[clave]
+                    cambios += 1
+                continue
+            if actual is None and p.categoria is not None and p.destino is not None:
+                self._decisiones[clave] = self._decision_automatica(p)
+                cambios += 1
+        if cambios:
+            self._guardar()
+        return cambios
 
     def decision_de(self, propuesta: Propuesta) -> Decision | None:
         return self._decisiones.get(propuesta.correo.clave)
@@ -134,6 +180,8 @@ class Bandeja:
     def __init__(self, propuestas: list[Propuesta], registro: RegistroDecisiones):
         self.propuestas = propuestas
         self.registro = registro
+        # Los válidos del clasificador quedan decididos en el registro desde el principio.
+        registro.registrar_validos(propuestas)
 
     def es_pendiente(self, p: Propuesta) -> bool:
         decision = self.registro.decision_de(p)
@@ -146,6 +194,8 @@ class Bandeja:
         decision = self.registro.decision_de(p)
         if decision is None:
             return "Dudoso" if p.dudoso else "Válido"  # lo que no es dudoso pasa a válido directamente
+        if decision.es_automatica:
+            return "Válido"
         return "Validado" if decision.es_valido else "Devuelto a dudoso"
 
     def es_valido(self, p: Propuesta) -> bool:

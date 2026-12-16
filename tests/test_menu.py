@@ -44,7 +44,23 @@ class TestReclasificar(Base):
         self.assertEqual(self.bandeja.estado(self.valido), "Válido")
         self.assertTrue(self.bandeja.es_valido(self.valido))
         self.assertFalse(self.bandeja.es_valido(self.dudoso))
-        self.assertIsNone(self.registro.decision_de(self.valido))
+
+    def test_los_validos_quedan_decididos_en_el_json_desde_el_principio(self):
+        reabierto = RegistroDecisiones(self.registro.ruta)  # leído del archivo
+        d = reabierto.decision_de(self.valido)
+        self.assertIsNotNone(d)
+        self.assertTrue(d.es_valido and d.es_automatica)
+        self.assertEqual(d.destino_final, "DT Valencia")
+        self.assertIsNone(reabierto.decision_de(self.dudoso))  # los dudosos los decide una persona
+
+    def test_lo_decidido_por_una_persona_no_se_pisa(self):
+        self.registro.validar_propuesta(self.dudoso, "ana")
+        Bandeja([self.dudoso, self.valido], self.registro)  # volver a abrir
+        self.assertEqual(self.registro.decision_de(self.dudoso).decidido_por, "ana")
+
+    def test_un_valido_automatico_no_se_puede_deshacer(self):
+        self.assertFalse(self.registro.deshacer(self.valido))
+        self.assertTrue(self.registro.decision_de(self.valido).es_automatica)
 
     def test_valido_pasa_a_dudoso_y_entra_en_la_bandeja(self):
         self.registro.marcar_dudoso(self.valido, "ana")
@@ -62,6 +78,13 @@ class TestReclasificar(Base):
         self.assertTrue(self.registro.deshacer(self.dudoso))
         self.assertFalse(self.registro.deshacer(self.dudoso))
         self.assertEqual(self.bandeja.estado(self.dudoso), "Dudoso")
+
+    def test_deshacer_un_devuelto_vuelve_a_valido_en_el_json(self):
+        self.registro.marcar_dudoso(self.valido, "ana")
+        self.assertTrue(self.registro.deshacer(self.valido))
+        reabierto = RegistroDecisiones(self.registro.ruta)
+        self.assertTrue(reabierto.decision_de(self.valido).es_automatica)
+        self.assertEqual(self.bandeja.estado(self.valido), "Válido")
 
     def test_se_guarda_y_se_lee_el_estado(self):
         self.registro.marcar_dudoso(self.valido, "ana")
@@ -106,7 +129,7 @@ class TestMenu(Base):
         self.ejecutar(["5", "2", "d", "v", "0"])
         self.assertFalse(self.registro.decision_de(self.valido).es_valido)
         self.ejecutar(["5", "2", "x", "v", "0"])
-        self.assertIsNone(self.registro.decision_de(self.valido))
+        self.assertTrue(self.registro.decision_de(self.valido).es_automatica)  # vuelve a válido
 
     def test_categoria_a_mano(self):
         self.ejecutar(["1", "c", "5", "2", "0"])  # Reclamaciones -> 2.º destino de la lista

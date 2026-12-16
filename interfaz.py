@@ -450,7 +450,7 @@ class VentanaPrincipal(tk.Tk):
         for fila, indice in enumerate(visibles):
             p = self.propuestas[indice]
             decision = self.registro.decision_de(p)
-            decidida = decision is not None and decision.es_valido
+            decidida = decision is not None and decision.es_valido and not decision.es_automatica
             pendiente = self.bandeja.es_pendiente(p)
             etiquetas = ["par" if fila % 2 == 0 else "impar"]
             if decidida or not pendiente:
@@ -521,7 +521,8 @@ class VentanaPrincipal(tk.Tk):
                 ("DECISIÓN TOMADA\n", "seccion"),
                 (f"{decision.categoria_final}  →  {decision.destino_final}\n", "propuesta"),
                 (f"Por {decision.decidido_por} el {decision.fecha_decision.replace('T', ' a las ')}"
-                 f"{'  ·  aceptó la propuesta' if decision.acepto_la_propuesta else '  ·  cambió la propuesta'}\n",
+                 + ("  ·  guardado en el registro como válido\n" if decision.es_automatica else
+                    f"{'  ·  aceptó la propuesta' if decision.acepto_la_propuesta else '  ·  cambió la propuesta'}\n"),
                  "dato"),
             ]
         if c.esperado:

@@ -65,10 +65,13 @@ Funciona aunque solo elijas algunos correos de la carpeta.
 2. Al pinchar un dudoso, el panel de la derecha enseña el porqué y las 2 o 3
    opciones más probables. Elegir una rellena categoría y destino; también se
    pueden cambiar a mano.
-3. «Guardar decisión» la apunta en `datos/decisiones.json` (quién y cuándo) y el
-   correo sale de la bandeja. Al volver a abrir la aplicación, sigue fuera.
-4. «Mostrar → Ya decididos» enseña lo que se ha decidido, incluidos los que el
-   sistema da por válidos directamente.
+3. «Guardar como válido» la apunta en `datos/decisiones.json` (quién y cuándo) y
+   el correo sale de la bandeja. Al volver a abrir la aplicación, sigue fuera.
+4. Los correos que el sistema da por válidos se apuntan solos en el mismo JSON
+   al clasificar (decide «Sistema (automático)»). Esos no se pueden editar: solo
+   pasarlos a dudoso. Si después se deshace, vuelven a quedar como válidos.
+5. «Mostrar → Ya decididos» enseña todo lo decidido: lo del sistema y lo de las
+   personas.
 
 ## Leer el contenido de los adjuntos (opcional)
 
